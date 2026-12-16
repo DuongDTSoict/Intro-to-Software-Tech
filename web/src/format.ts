@@ -1,0 +1,25 @@
+import dayjs from 'dayjs';
+import { useEffect, useRef } from 'react';
+
+export const money = (n?: number | null) => `${(n ?? 0).toLocaleString('vi-VN')} đ`;
+export const fmtDate = (d?: string | Date | null) => (d ? dayjs(typeof d === 'string' ? d.slice(0, 10) : d).format('DD/MM/YYYY') : '—');
+export const fmtDateTime = (d?: string | Date | null) => (d ? dayjs(d).format('HH:mm DD/MM/YYYY') : '—');
+export const fmtTime = (d?: string | Date | null) => (d ? dayjs(d).format('HH:mm') : '—');
+export const today = () => dayjs().format('YYYY-MM-DD');
+export const age = (dob?: string | null) => (dob ? dayjs().diff(dayjs(dob.slice(0, 10)), 'year') : null);
+export const ageText = (dob?: string | null) => {
+  if (!dob) return '';
+  const months = dayjs().diff(dayjs(dob.slice(0, 10)), 'month');
+  return months < 72 ? `${months} tháng` : `${Math.floor(months / 12)} tuổi`;
+};
+export const genderText = (g?: string | null) => ({ NAM: 'Nam', NU: 'Nữ', KHAC: 'Khác' })[g ?? ''] ?? '';
+
+/** Tự tải lại dữ liệu định kỳ (hàng đợi, đơn chờ phát). */
+export function useInterval(fn: () => void, ms: number) {
+  const saved = useRef(fn);
+  saved.current = fn;
+  useEffect(() => {
+    const id = window.setInterval(() => saved.current(), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+}

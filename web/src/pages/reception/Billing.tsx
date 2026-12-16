@@ -1,0 +1,315 @@
+import { useCallback, useEffect, useState } from 'react';
+import { App, Alert, Modal, Result, Spin, Statistic, Button, Card, Checkbox, Col, Descriptions, Empty, InputNumber, List, Popconfirm, Row, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { DollarOutlined, ExportOutlined, PrinterOutlined, QrcodeOutlined, ReloadOutlined } from '@ant-design/icons';
+import { errorMessage, get, post } from '../../api';
+import { fmtDateTime, money, today, useInterval } from '../../format';
+import { INVOICE_TYPE } from '../../labels';
+import { PageHeader } from '../../components/AppLayout';
+import { InvoiceDoc, PrintModal } from '../../components/Prints';
+import { useLive } from '../../live';
+
+/** LT5 Lập hóa đơn (tự lấy từ chỉ định và đơn thuốc), LT6 Thu tiền. */
+export default function Billing() {
+  const { message } = App.useApp();
+  const [pending, setPending] = useState<any[]>();
+  const [paid, setPaid] = useState<any[]>();
+  const [selectedId, setSelectedId] = useState<number>();
+  const [printing, setPrinting] = useState<any>(null);
+  const [vnpay, setVnpay] = useState<any>(null);
+
+  const load = useCallback(() => {
+    get('/reception/invoices', { status: 'PENDING' }).then(setPending);
+    get('/reception/invoices', { status: 'PAID', date: today() }).then(setPaid);
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useLive(['billing'], load);
+  useInterval(load, 60000);
+
+  const selected = pending?.find((i) => i.id === selectedId) ?? pending?.[0];
+  const replace = (inv: any) => {
+    setPending((list) => list?.map((x) => (x.visitId === inv.visitId && x.type === inv.type ? inv : x)));
+    setSelectedId(inv.id);
+  };
+
+  const pay = async () => {
+    try {
+      const inv = await post(`/reception/invoices/${selected.id}/pay-cash`);
+      message.success('Đã thu tiền');
+      setPrinting(inv);
+      load();
+    } catch (e) {
+      message.error(errorMessage(e));
+    }
+  };
+  const togglePurchase = async (itemIds: number[]) => {
+    try {
+      replace(await post(`/reception/invoices/${selected.id}/purchase`, { itemIds }));
+    } catch (e) {
+      message.error(errorMessage(e));
+    }
+  };
+  const setDiscount = async (discount: number) => {
+    try {
+      replace(await post(`/reception/invoices/${selected.id}/discount`, { discount }));
+    } catch (e) {
+      message.error(errorMessage(e));
+    }
+  };
+  const cancelLab = async () => {
+    try {
+      await post(`/reception/invoices/${selected.id}/cancel-lab`);
+      message.success('Đã hủy chỉ định. Bệnh nhân quay lại hàng chờ của bác sĩ.');
+      setSelectedId(undefined);
+      load();
+    } catch (e) {
+      message.error(errorMessage(e));
+    }
+  };
+
+  const rx = selected?.visit.prescription;
+  const rxItems = rx?.items ?? [];
+
+  return (
+    <>
+      <PageHeader title="Thu tiền" extra={<Button icon={<ReloadOutlined />} onClick={load} />} />
+      <Tabs
+        items={[
+          {
+            key: 'pending',
+            label: `Chờ thu (${pending?.length ?? 0})`,
+            children: (
+              <Row gutter={[16, 16]}>
+                <Col xs={24} lg={9}>
+                  <Card size="small" title="Hóa đơn chờ thu">
+                    <List
+                      loading={!pending}
+                      dataSource={pending ?? []}
+                      locale={{ emptyText: <Empty description="Không có hóa đơn chờ thu" /> }}
+                      renderItem={(inv: any) => (
+                        <List.Item onClick={() => setSelectedId(inv.id)} style={{ cursor: 'pointer', background: selected?.id === inv.id ? '#f0fdfa' : undefined, paddingInline: 8, borderRadius: 6 }}>
+                          <List.Item.Meta
+                            title={<>{inv.visit.patient.fullName} <Tag color={inv.type === 'LAB' ? 'purple' : 'gold'}>{INVOICE_TYPE[inv.type]}</Tag></>}
+                            description={`${inv.visit.patient.code} · Phòng ${inv.visit.room.code} · số ${inv.visit.queueNo}`}
+                          />
+                          <b>{money(inv.total - inv.discount)}</b>
+                        </List.Item>
+                      )}
+                    />
+                  </Card>
+                </Col>
+                <Col xs={24} lg={15}>
+                  {!selected ? (
+                    <Card><Empty description="Chọn một hóa đơn" /></Card>
+                  ) : (
+                    <Card
+                      size="small"
+                      title={<>Hóa đơn {INVOICE_TYPE[selected.type].toLowerCase()} · HD{String(selected.id).padStart(6, '0')}</>}
+                      extra={<Typography.Text type="secondary">Lập lúc {fmtDateTime(selected.createdAt)}</Typography.Text>}
+                    >
+                      <Descriptions size="small" column={{ xs: 1, md: 2 }}>
+                        <Descriptions.Item label="Bệnh nhân">{selected.visit.patient.fullName} ({selected.visit.patient.code})</Descriptions.Item>
+                        <Descriptions.Item label="Bác sĩ">{selected.visit.doctor.fullName}</Descriptions.Item>
+                      </Descriptions>
+                      {selected.type === 'LAB' && <Alert type="info" showIcon style={{ margin: '8px 0' }} message="Tiền cận lâm sàng thu trước khi làm. Sau khi thu, phiếu chuyển đến phòng thực hiện." />}
+                      {selected.type === 'FINAL' && rxItems.length > 0 && (
+                        <Card size="small" type="inner" title="Thuốc bệnh nhân mua tại phòng khám" style={{ margin: '8px 0' }}>
+                          <Checkbox.Group
+                            style={{ width: '100%' }}
+                            value={rxItems.filter((i: any) => i.purchased && i.clinicQuantity > 0).map((i: any) => i.id)}
+                            onChange={(ids) => togglePurchase(ids as number[])}
+                          >
+                            <Space direction="vertical" style={{ width: '100%' }}>
+                              {rxItems.map((i: any) => (
+                                <Checkbox key={i.id} value={i.id} disabled={i.clinicQuantity === 0}>
+                                  {i.medicine.name} {i.medicine.strength} · {i.clinicQuantity} {i.medicine.unit} × {money(i.medicine.price)}
+                                  {i.outsideQuantity > 0 && <Tag color="orange" style={{ marginLeft: 6 }}>thiếu kho, mua ngoài {i.outsideQuantity}</Tag>}
+                                </Checkbox>
+                              ))}
+                            </Space>
+                          </Checkbox.Group>
+                          <div style={{ marginTop: 8 }}>
+                            <Button size="small" onClick={() => togglePurchase(rxItems.map((i: any) => i.id))}>Mua tất cả</Button>{' '}
+                            <Button size="small" onClick={() => togglePurchase([])}>Không mua thuốc</Button>
+                          </div>
+                        </Card>
+                      )}
+                      <Table
+                        size="small"
+                        rowKey="id"
+                        pagination={false}
+                        dataSource={selected.items}
+                        columns={[
+                          { title: 'Khoản', dataIndex: 'name' },
+                          { title: 'SL', dataIndex: 'quantity', width: 60 },
+                          { title: 'Đơn giá', dataIndex: 'unitPrice', render: money, align: 'right' },
+                          { title: 'Thành tiền', render: (_: any, i: any) => money(i.quantity * i.unitPrice), align: 'right' },
+                        ]}
+                        summary={() => (
+                          <>
+                            <Table.Summary.Row>
+                              <Table.Summary.Cell index={0} colSpan={3} align="right">Tổng</Table.Summary.Cell>
+                              <Table.Summary.Cell index={1} align="right">{money(selected.total)}</Table.Summary.Cell>
+                            </Table.Summary.Row>
+                            <Table.Summary.Row>
+                              <Table.Summary.Cell index={0} colSpan={3} align="right">Giảm giá</Table.Summary.Cell>
+                              <Table.Summary.Cell index={1} align="right">
+                                <InputNumber key={selected.id} size="small" min={0} max={selected.total} step={10000} defaultValue={selected.discount} onBlur={(e) => { const v = Number(e.target.value.replace(/\D/g, '')) || 0; if (v !== selected.discount) setDiscount(v); }} formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} style={{ width: 120 }} />
+                              </Table.Summary.Cell>
+                            </Table.Summary.Row>
+                            <Table.Summary.Row>
+                              <Table.Summary.Cell index={0} colSpan={3} align="right"><b>Phải thu</b></Table.Summary.Cell>
+                              <Table.Summary.Cell index={1} align="right"><b style={{ fontSize: 18, color: '#0f766e' }}>{money(selected.total - selected.discount)}</b></Table.Summary.Cell>
+                            </Table.Summary.Row>
+                          </>
+                        )}
+                      />
+                      <Space wrap style={{ marginTop: 16, width: '100%', justifyContent: 'flex-end' }}>
+                        {selected.type === 'LAB' && (
+                          <Popconfirm title="Bệnh nhân không đồng ý làm cận lâm sàng? Hủy chỉ định." onConfirm={cancelLab}>
+                            <Button danger>Hủy chỉ định</Button>
+                          </Popconfirm>
+                        )}
+                        <Button icon={<QrcodeOutlined />} size="large" onClick={() => setVnpay(selected)}>
+                          Thanh toán VNPAY
+                        </Button>
+                        <Popconfirm title={`Xác nhận đã nhận ${money(selected.total - selected.discount)} tiền mặt?`} onConfirm={pay}>
+                          <Button type="primary" size="large" icon={<DollarOutlined />}>
+                            Thu tiền mặt
+                          </Button>
+                        </Popconfirm>
+                      </Space>
+                    </Card>
+                  )}
+                </Col>
+              </Row>
+            ),
+          },
+          {
+            key: 'paid',
+            label: 'Đã thu hôm nay',
+            children: (
+              <Table
+                rowKey="id"
+                size="small"
+                loading={!paid}
+                dataSource={paid}
+                scroll={{ x: 700 }}
+                columns={[
+                  { title: 'Số HĐ', render: (_, i) => `HD${String(i.id).padStart(6, '0')}` },
+                  { title: 'Bệnh nhân', render: (_, i) => i.visit.patient.fullName },
+                  { title: 'Loại', render: (_, i) => INVOICE_TYPE[i.type] },
+                  { title: 'Thu lúc', render: (_, i) => fmtDateTime(i.paidAt) },
+                  { title: 'Số tiền', render: (_, i) => money(i.total - i.discount), align: 'right' },
+                  { title: '', render: (_, i) => <Button size="small" icon={<PrinterOutlined />} onClick={() => setPrinting(i)}>In</Button> },
+                ]}
+                summary={(data) => (
+                  <Table.Summary.Row>
+                    <Table.Summary.Cell index={0} colSpan={4} align="right"><b>Tổng thu</b></Table.Summary.Cell>
+                    <Table.Summary.Cell index={1} align="right"><b>{money(data.reduce((s, i: any) => s + i.total - i.discount, 0))}</b></Table.Summary.Cell>
+                    <Table.Summary.Cell index={2} />
+                  </Table.Summary.Row>
+                )}
+              />
+            ),
+          },
+        ]}
+      />
+      {vnpay && (
+        <VnpayModal
+          invoice={vnpay}
+          onClose={() => setVnpay(null)}
+          onPaid={async () => {
+            const id = vnpay.id;
+            setVnpay(null);
+            message.success('VNPAY xác nhận đã thanh toán');
+            load();
+            setPrinting(await get(`/reception/invoices/${id}`));
+          }}
+        />
+      )}
+      <PrintModal open={!!printing} onClose={() => setPrinting(null)} title="Hóa đơn">
+        {printing && <InvoiceDoc invoice={printing} />}
+      </PrintModal>
+    </>
+  );
+}
+
+/**
+ * LT6 thanh toán VNPAY: tạo đường dẫn có chữ ký, khách thanh toán trên trang VNPAY;
+ * hóa đơn chỉ chuyển "đã thu" khi máy chủ nhận IPN hợp lệ. Màn hình này chờ tín hiệu đó.
+ */
+function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () => void; onPaid: () => void }) {
+  const [link, setLink] = useState<{ url: string; txnRef: string; amount: number; expiresAt: string; mock: boolean }>();
+  const [error, setError] = useState<string>();
+  const [state, setState] = useState<string>('PENDING');
+  const [left, setLeft] = useState(0);
+
+  const create = useCallback(async () => {
+    setError(undefined);
+    setState('PENDING');
+    try {
+      setLink(await post('/payments/vnpay/create', { invoiceId: invoice.id }));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, [invoice.id]);
+  useEffect(() => {
+    create();
+  }, [create]);
+
+  const check = useCallback(async () => {
+    if (!link) return;
+    try {
+      const st = await get('/payments/vnpay/status', { txnRef: link.txnRef });
+      if (st.invoiceStatus === 'PAID') onPaid();
+      else setState(st.status);
+    } catch {
+      /* bỏ qua, thử lại lần sau */
+    }
+  }, [link, onPaid]);
+  useLive(['billing'], check);
+  useInterval(check, 5000);
+  useEffect(() => {
+    if (!link) return;
+    const tick = () => setLeft(Math.max(0, Math.floor((new Date(link.expiresAt).getTime() - Date.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [link]);
+
+  const expired = !!link && left === 0;
+  return (
+    <Modal open title={`Thanh toán VNPAY · HD${String(invoice.id).padStart(6, '0')}`} onCancel={onClose} footer={null} width={520} destroyOnHidden>
+      {error ? (
+        <Result status="error" title="Không tạo được giao dịch" subTitle={error} extra={<Button onClick={create}>Thử lại</Button>} />
+      ) : !link ? (
+        <div style={{ textAlign: 'center', padding: 32 }}><Spin /></div>
+      ) : (
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          {link.mock && (
+            <Alert type="warning" showIcon message="Đang dùng cổng VNPAY giả lập" description="Chưa cấu hình mã TmnCode của VNPAY sandbox. Cổng giả lập ký và gửi IPN giống VNPAY thật để thử luồng." />
+          )}
+          <Row gutter={16}>
+            <Col span={12}><Statistic title="Số tiền" value={money(link.amount)} /></Col>
+            <Col span={12}><Statistic title="Đường dẫn hết hạn sau" value={`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`} valueStyle={{ color: left < 120 ? '#dc2626' : undefined }} /></Col>
+          </Row>
+          <Typography.Text type="secondary">Mã giao dịch: {link.txnRef}</Typography.Text>
+          {state === 'FAILED' && <Alert type="error" showIcon message="Giao dịch không thành công hoặc khách đã hủy. Tạo đường dẫn mới để thử lại." />}
+          {expired && <Alert type="error" showIcon message="Đường dẫn đã hết hạn (15 phút). Tạo đường dẫn mới." />}
+          <Space wrap>
+            <Button type="primary" size="large" icon={<ExportOutlined />} href={link.url} target="_blank" disabled={expired || state === 'FAILED'}>
+              Mở trang thanh toán
+            </Button>
+            <Button onClick={() => navigator.clipboard?.writeText(link.url)}>Sao chép đường dẫn</Button>
+            {(expired || state === 'FAILED') && <Button onClick={create}>Tạo đường dẫn mới</Button>}
+          </Space>
+          {!expired && state !== 'FAILED' && (
+            <Alert type="info" showIcon icon={<Spin size="small" />} message="Đang chờ VNPAY xác nhận (IPN)…" description="Hóa đơn tự chuyển sang đã thu khi máy chủ nhận được xác nhận hợp lệ từ VNPAY. Không cần bấm gì thêm." />
+          )}
+        </Space>
+      )}
+    </Modal>
+  );
+}

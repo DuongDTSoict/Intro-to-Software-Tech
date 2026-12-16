@@ -1,0 +1,94 @@
+import axios, { AxiosError } from 'axios';
+
+export interface AuthUser {
+  accountId: number;
+  role: 'PATIENT' | 'RECEPTIONIST' | 'DOCTOR' | 'PHARMACIST' | 'ADMIN';
+  staffId?: number;
+  doctorType?: 'EXAM' | 'LAB' | null;
+  email: string;
+  name: string;
+}
+
+const KEY = 'clinic.session';
+
+export interface Session {
+  user: AuthUser;
+  accessToken: string;
+  refreshToken: string;
+}
+
+export const session = {
+  get(): Session | null {
+    try {
+      return JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    } catch {
+      return null;
+    }
+  },
+  set(s: Session | null) {
+    if (s) localStorage.setItem(KEY, JSON.stringify(s));
+    else localStorage.removeItem(KEY);
+    window.dispatchEvent(new Event('clinic-session'));
+  },
+};
+
+export const api = axios.create({ baseURL: '/api' });
+
+api.interceptors.request.use((config) => {
+  const s = session.get();
+  if (s) config.headers.Authorization = `Bearer ${s.accessToken}`;
+  return config;
+});
+
+let refreshing: Promise<string | null> | null = null;
+async function refresh(): Promise<string | null> {
+  const s = session.get();
+  if (!s) return null;
+  try {
+    const { data } = await axios.post('/api/auth/refresh', { refreshToken: s.refreshToken });
+    session.set(data);
+    return data.accessToken;
+  } catch {
+    session.set(null);
+    return null;
+  }
+}
+
+api.interceptors.response.use(
+  (r) => r,
+  async (error: AxiosError) => {
+    const original: any = error.config;
+    if (error.response?.status === 401 && !original._retry && !original.url?.startsWith('/auth/')) {
+      original._retry = true;
+      refreshing ??= refresh().finally(() => (refreshing = null));
+      const token = await refreshing;
+      if (token) {
+        original.headers.Authorization = `Bearer ${token}`;
+        return api(original);
+      }
+    }
+    return Promise.reject(error);
+  },
+);
+
+/** Lấy thông báo lỗi tiếng Việt từ máy chủ. */
+export function errorMessage(e: unknown): string {
+  const err = e as AxiosError<any>;
+  const m = err.response?.data?.message;
+  if (Array.isArray(m)) return m.join('; ');
+  if (typeof m === 'string') return m;
+  if (err.response?.status === 403) return 'Bạn không có quyền thực hiện thao tác này';
+  if (!err.response) return 'Không kết nối được máy chủ';
+  return 'Đã có lỗi xảy ra';
+}
+
+export const get = <T = any>(url: string, params?: any) => api.get<T>(url, { params }).then((r) => r.data);
+export const post = <T = any>(url: string, body?: any) => api.post<T>(url, body).then((r) => r.data);
+export const put = <T = any>(url: string, body?: any) => api.put<T>(url, body).then((r) => r.data);
+export const del = <T = any>(url: string) => api.delete<T>(url).then((r) => r.data);
+
+/** Mở tệp cần đăng nhập (kết quả cận lâm sàng) trong tab mới. */
+export async function openProtectedFile(url: string) {
+  const r = await api.get(url, { responseType: 'blob' });
+  window.open(URL.createObjectURL(r.data), '_blank');
+}

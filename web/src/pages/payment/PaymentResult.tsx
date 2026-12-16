@@ -1,0 +1,49 @@
+import { Button, Card, Result, Typography } from 'antd';
+import { money } from '../../format';
+
+const CODES: Record<string, string> = {
+  '00': 'Giao dịch thành công',
+  '07': 'Trừ tiền thành công nhưng giao dịch bị nghi ngờ',
+  '09': 'Thẻ/tài khoản chưa đăng ký Internet Banking',
+  '11': 'Đã hết hạn chờ thanh toán',
+  '12': 'Thẻ/tài khoản bị khóa',
+  '24': 'Khách hàng hủy giao dịch',
+  '51': 'Tài khoản không đủ số dư',
+  '65': 'Vượt hạn mức giao dịch trong ngày',
+  '75': 'Ngân hàng đang bảo trì',
+  '99': 'Lỗi khác',
+};
+
+/** Trang ReturnUrl: chỉ hiển thị kết quả. Trạng thái hóa đơn do IPN quyết định. */
+export default function PaymentResult() {
+  const p = Object.fromEntries(new URLSearchParams(window.location.search));
+  const valid = p.valid === '1';
+  const success = valid && p.code === '00';
+  const paid = p.paid === '1';
+  const invoice = p.invoice ? `HD${p.invoice.padStart(6, '0')}` : '';
+  return (
+    <div style={{ minHeight: '100vh', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <Card style={{ width: '100%', maxWidth: 520 }}>
+        <Result
+          status={!valid ? 'warning' : success ? 'success' : 'error'}
+          title={!valid ? 'Không xác thực được kết quả' : success ? 'Thanh toán thành công' : 'Thanh toán không thành công'}
+          subTitle={
+            !valid
+              ? 'Chữ ký dữ liệu trả về không hợp lệ. Vui lòng liên hệ quầy thu ngân.'
+              : `${CODES[p.code] ?? `Mã ${p.code}`}${invoice ? ` · Hóa đơn ${invoice}` : ''} · ${money(Number(p.amount || 0))}`
+          }
+          extra={[
+            <Button key="close" type="primary" onClick={() => window.close()}>
+              Đóng trang này
+            </Button>,
+          ]}
+        />
+        {success && (
+          <Typography.Paragraph type="secondary" style={{ textAlign: 'center', marginBottom: 0 }}>
+            {paid ? 'Phòng khám đã ghi nhận thanh toán.' : 'Phòng khám đang chờ xác nhận từ VNPAY, hóa đơn sẽ tự cập nhật trong giây lát.'} Mã giao dịch: {p.ref}
+          </Typography.Paragraph>
+        )}
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,387 @@
+// MÃ´ hÃ¬nh dá»¯ liá»‡u theo ERD trong tÃ i liá»‡u "Há»‡ thá»‘ng quáº£n lÃ½ phÃ²ng khÃ¡m" (20 báº£ng).
+// SQL Server khÃ´ng há»— trá»£ enum trong Prisma nÃªn cÃ¡c tráº¡ng thÃ¡i lÆ°u dáº¡ng chuá»—i;
+// giÃ¡ trá»‹ há»£p lá»‡ ghi trong src/common/constants.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+/// TÃ i khoáº£n Ä‘Äƒng nháº­p. role: PATIENT | RECEPTIONIST | DOCTOR | PHARMACIST | ADMIN
+model Account {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique
+  phone        String?
+  passwordHash String
+  role         String
+  status       String    @default("ACTIVE") // ACTIVE | LOCKED
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime  @default(now())
+
+  patients  Patient[]
+  staff     Staff?
+  auditLogs AuditLog[]
+}
+
+model Patient {
+  id             Int       @id @default(autoincrement())
+  code           String    @unique // mÃ£ há»“ sÆ¡, vÃ­ dá»¥ BN000001
+  fullName       String
+  dob            DateTime? @db.Date
+  gender         String? // NAM | NU | KHAC
+  nationalId     String?
+  phone          String?
+  address        String?
+  medicalHistory String?   @db.NVarChar(2000)
+  allergies      String?   @db.NVarChar(1000)
+  relation       String? // quan há»‡ vá»›i chá»§ tÃ i khoáº£n: null = chÃ­nh chá»§
+  createdAt      DateTime  @default(now())
+
+  accountId Int?
+  account   Account? @relation(fields: [accountId], references: [id])
+
+  appointments Appointment[]
+  visits       Visit[]
+}
+
+/// NhÃ¢n viÃªn. doctorType chá»‰ dÃ¹ng cho bÃ¡c sÄ©: EXAM (khÃ¡m) | LAB (cáº­n lÃ¢m sÃ ng)
+model Staff {
+  id         Int     @id @default(autoincrement())
+  fullName   String
+  title      String?
+  licenseNo  String?
+  doctorType String?
+  active     Boolean @default(true)
+
+  accountId   Int        @unique
+  account     Account    @relation(fields: [accountId], references: [id])
+  specialtyId Int?
+  specialty   Specialty? @relation(fields: [specialtyId], references: [id])
+
+  schedules    WorkSchedule[]
+  appointments Appointment[]
+  visits       Visit[]
+  labOrders    LabOrder[]
+  stockTxns    StockTxn[]
+  invoices     Invoice[]
+}
+
+model Specialty {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique
+  description String?
+  isClinical  Boolean @default(true) // false: chuyÃªn khoa cáº­n lÃ¢m sÃ ng (xÃ©t nghiá»‡m, CÄHA)
+
+  rooms    Room[]
+  staff    Staff[]
+  services Service[]
+}
+
+model Room {
+  id     Int    @id @default(autoincrement())
+  code   String @unique
+  type   String // EXAM | LAB
+  status String @default("ACTIVE") // ACTIVE | INACTIVE
+
+  specialtyId Int
+  specialty   Specialty @relation(fields: [specialtyId], references: [id])
+
+  schedules WorkSchedule[]
+  visits    Visit[]
+  services  Service[]
+  labOrders LabOrder[]
+}
+
+model WorkSchedule {
+  id        Int      @id @default(autoincrement())
+  date      DateTime @db.Date
+  startTime String // "08:00"
+  endTime   String // "11:30"
+
+  staffId Int
+  staff   Staff @relation(fields: [staffId], references: [id])
+  roomId  Int
+  room    Room  @relation(fields: [roomId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([date, staffId])
+}
+
+/// status: BOOKED | CHECKED_IN | CANCELLED | NO_SHOW
+/// Chá»‘ng Ä‘áº·t trÃ¹ng báº±ng chá»‰ má»¥c duy nháº¥t cÃ³ Ä‘iá»u kiá»‡n (bÃ¡c sÄ©, ngÃ y, khung giá») WHERE status <> 'CANCELLED',
+/// táº¡o trong prisma/constraints.sql vÃ¬ Prisma chÆ°a khai bÃ¡o Ä‘Æ°á»£c chá»‰ má»¥c cÃ³ Ä‘iá»u kiá»‡n.
+model Appointment {
+  id           Int      @id @default(autoincrement())
+  date         DateTime @db.Date
+  slot         String // "08:15"
+  reason       String?  @db.NVarChar(500)
+  status       String   @default("BOOKED")
+  cancelReason String?  @db.NVarChar(500)
+  createdAt    DateTime @default(now())
+  remindedAt   DateTime? // HT1: đã gửi email nhắc trước 24 giờ
+
+  patientId Int
+  patient   Patient @relation(fields: [patientId], references: [id])
+  doctorId  Int
+  doctor    Staff   @relation(fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  visits Visit[]
+}
+
+/// status: WAITING | IN_EXAM | AWAITING_LAB_PAYMENT | AWAITING_RESULTS | AWAITING_PAYMENT
+///         | AWAITING_DISPENSE | COMPLETED | CANCELLED
+/// priority: 0 cáº¥p cá»©u/Æ°u tiÃªn, 1 quay láº¡i sau CLS, 2 cÃ³ háº¹n Ä‘Ãºng giá», 3 khÃ¡ch Ä‘áº¿n trá»±c tiáº¿p
+model Visit {
+  id        Int       @id @default(autoincrement())
+  date      DateTime  @db.Date
+  queueNo   Int
+  priority  Int
+  status    String    @default("WAITING")
+  arrivedAt DateTime  @default(now())
+  startedAt DateTime?
+  endedAt   DateTime?
+
+  patientId     Int
+  patient       Patient      @relation(fields: [patientId], references: [id])
+  doctorId      Int
+  doctor        Staff        @relation(fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  roomId        Int
+  room          Room         @relation(fields: [roomId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  appointmentId Int?
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  record       MedicalRecord?
+  labOrders    LabOrder[]
+  prescription Prescription?
+  invoices     Invoice[]
+
+  @@index([date, doctorId, status])
+}
+
+model MedicalRecord {
+  id            Int      @id @default(autoincrement())
+  pulse         Int?
+  temperature   Float?
+  bloodPressure String?
+  weight        Float?
+  symptoms      String?  @db.NVarChar(2000)
+  icd10         String?
+  diagnosis     String?  @db.NVarChar(1000)
+  advice        String?  @db.NVarChar(2000)
+  locked        Boolean  @default(false)
+  addenda       String?  @db.NVarChar(Max) // JSON: bá»• sung sau khi khÃ³a [{at, by, reason, text}]
+  updatedAt     DateTime @updatedAt
+
+  visitId Int   @unique
+  visit   Visit @relation(fields: [visitId], references: [id])
+}
+
+/// type: EXAM | LAB | IMAGING
+model Service {
+  id     Int     @id @default(autoincrement())
+  name   String
+  type   String
+  price  Int
+  active Boolean @default(true)
+  priceHistory String? @db.NVarChar(Max) // JSON [{price, from}]
+
+  specialtyId Int?
+  specialty   Specialty? @relation(fields: [specialtyId], references: [id])
+  roomId      Int?
+  room        Room?      @relation(fields: [roomId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  labOrders LabOrder[]
+}
+
+/// status: PENDING_PAYMENT | PAID | DONE | CANCELLED
+model LabOrder {
+  id           Int       @id @default(autoincrement())
+  status       String    @default("PENDING_PAYMENT")
+  resultValues String?   @db.NVarChar(Max)
+  conclusion   String?   @db.NVarChar(2000)
+  attachment   String? // tÃªn tá»‡p Ä‘Ã­nh kÃ¨m trong thÆ° má»¥c uploads
+  resultAt     DateTime?
+  createdAt    DateTime  @default(now())
+
+  visitId       Int
+  visit         Visit   @relation(fields: [visitId], references: [id])
+  serviceId     Int
+  service       Service @relation(fields: [serviceId], references: [id])
+  roomId        Int?
+  room          Room?   @relation(fields: [roomId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  performedById Int?
+  performedBy   Staff?  @relation(fields: [performedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// status: DRAFT | PAID | DISPENSED | NOT_PURCHASED
+model Prescription {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  note      String?  @db.NVarChar(1000)
+  status    String   @default("DRAFT")
+
+  visitId Int   @unique
+  visit   Visit @relation(fields: [visitId], references: [id])
+
+  items PrescriptionItem[]
+}
+
+model PrescriptionItem {
+  id              Int     @id @default(autoincrement())
+  dosePerTime     Float
+  timesPerDay     Int
+  days            Int
+  quantity        Int // tá»•ng sá»‘ lÆ°á»£ng kÃª
+  clinicQuantity  Int // pháº§n phÃ²ng khÃ¡m cÃ³ thá»ƒ bÃ¡n (theo tá»“n kho lÃºc kÃª)
+  outsideQuantity Int // pháº§n thiáº¿u, Ä‘Ã¡nh dáº¥u mua ngoÃ i
+  purchased       Boolean @default(true) // bá»‡nh nhÃ¢n cÃ³ mua pháº§n clinicQuantity táº¡i phÃ²ng khÃ¡m khÃ´ng
+  usage           String? @db.NVarChar(500)
+  overrideReason  String? @db.NVarChar(500)
+
+  prescriptionId Int
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medicineId     Int
+  medicine       Medicine     @relation(fields: [medicineId], references: [id])
+}
+
+model Medicine {
+  id               Int     @id @default(autoincrement())
+  name             String
+  activeIngredient String
+  strength         String?
+  unit             String
+  price            Int
+  minStock         Int     @default(0)
+  reserved         Int     @default(0) // Ä‘Ã£ thu tiá»n, chá» phÃ¡t
+  active           Boolean @default(true)
+
+  prescriptionItems PrescriptionItem[]
+  lots    Batch[]
+}
+
+model Batch {
+  id          Int      @id @default(autoincrement())
+  lotNo       String
+  expiry      DateTime @db.Date
+  importPrice Int
+  quantity    Int
+  supplier    String?
+  createdAt   DateTime @default(now())
+
+  medicineId Int
+  medicine   Medicine @relation(fields: [medicineId], references: [id])
+
+  txns StockTxn[]
+}
+
+/// type: IMPORT | DISPENSE | DISPOSE | ADJUST
+model StockTxn {
+  id        Int      @id @default(autoincrement())
+  type      String
+  quantity  Int
+  reason    String?  @db.NVarChar(500)
+  createdAt DateTime @default(now())
+  refId     Int? // id Ä‘Æ¡n thuá»‘c khi phÃ¡t
+
+  batchId Int
+  batch   Batch @relation(fields: [batchId], references: [id])
+  staffId Int
+  staff   Staff @relation(fields: [staffId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// type: LAB | FINAL; status: PENDING | PAID | CANCELLED | REFUNDED
+model Invoice {
+  id        Int       @id @default(autoincrement())
+  type      String
+  total     Int
+  discount  Int       @default(0)
+  status    String    @default("PENDING")
+  createdAt DateTime  @default(now())
+  paidAt    DateTime?
+
+  visitId     Int
+  visit       Visit  @relation(fields: [visitId], references: [id])
+  createdById Int?
+  createdBy   Staff? @relation(fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  items InvoiceItem[]
+  txns  PaymentTxn[]
+}
+
+/// kind: EXAM | LAB | MEDICINE
+model InvoiceItem {
+  id        Int    @id @default(autoincrement())
+  kind      String
+  refId     Int?
+  name      String
+  quantity  Int
+  unitPrice Int
+
+  invoiceId Int
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+/// type: PAY | REFUND; method: CASH | VNPAY; status: SUCCESS | PENDING | FAILED
+model PaymentTxn {
+  id           Int      @id @default(autoincrement())
+  type         String
+  method       String
+  txnRef       String   @unique
+  amount       Int
+  responseCode String?
+  status       String // SUCCESS | PENDING | FAILED | EXPIRED
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime? // đường dẫn VNPAY hết hạn sau 15 phút
+  bankCode     String?
+  gatewayTxnNo String? // vnp_TransactionNo
+
+  invoiceId Int
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  action    String
+  entity    String
+  entityId  String?
+  oldValue  String?  @db.NVarChar(Max)
+  newValue  String?  @db.NVarChar(Max)
+  ip        String?
+  createdAt DateTime @default(now())
+
+  accountId Int?
+  account   Account? @relation(fields: [accountId], references: [id])
+
+  @@index([createdAt])
+}
+
+/// HT1: mọi email hệ thống gửi (hoặc lưu lại khi chưa cấu hình SMTP). status: SENT | FAILED | LOGGED
+model EmailLog {
+  id        Int      @id @default(autoincrement())
+  kind      String // OTP | BOOKED | CANCELLED | RESCHEDULED | REMINDER
+  to        String
+  subject   String
+  body      String   @db.NVarChar(Max)
+  status    String
+  error     String?  @db.NVarChar(1000)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// BN1: mã xác thực một lần khi đăng ký (lưu dạng băm, hết hạn sau 10 phút, tối đa 5 lần thử)
+model OtpCode {
+  id        Int       @id @default(autoincrement())
+  email     String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email])
+}

@@ -1,0 +1,47 @@
+import { BadRequestException } from '@nestjs/common';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Ngày hôm nay theo giờ máy chủ, dạng YYYY-MM-DD. */
+export function todayStr(d = new Date()): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Cột @db.Date: lưu nửa đêm UTC của ngày đó. */
+export function dateOnly(s: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s ?? '')) throw new BadRequestException('Ngày không hợp lệ (YYYY-MM-DD)');
+  return new Date(`${s}T00:00:00.000Z`);
+}
+
+export function dateToStr(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+export function toMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+export function fromMinutes(min: number): string {
+  return `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
+}
+
+/** Thời điểm cục bộ của một khung giờ trong ngày. */
+export function slotDateTime(date: string, slot: string): Date {
+  const [y, mo, d] = date.split('-').map(Number);
+  const [h, mi] = slot.split(':').map(Number);
+  return new Date(y, mo - 1, d, h, mi);
+}
+
+export function required<T>(value: T | undefined | null, message: string): T {
+  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) {
+    throw new BadRequestException(message);
+  }
+  return value;
+}
+
+export function toInt(v: unknown, name: string): number {
+  const n = Number(v);
+  if (!Number.isInteger(n)) throw new BadRequestException(`${name} không hợp lệ`);
+  return n;
+}

@@ -1,0 +1,66 @@
+import { useEffect, useRef, useState } from 'react';
+import { io, Socket } from 'socket.io-client';
+import { session } from './api';
+
+/**
+ * Cập nhật tức thời qua Socket.IO: máy chủ phát "khu vực X vừa đổi", trang đang mở tự tải lại dữ liệu.
+ * Dùng một kết nối chung cho cả ứng dụng; kết nối lại khi token đổi (làm mới / đăng nhập lại).
+ */
+let socket: Socket | null = null;
+let socketToken = '';
+const listeners = new Set<(areas: string[]) => void>();
+const statusListeners = new Set<(on: boolean) => void>();
+
+function ensureSocket() {
+  const token = session.get()?.accessToken ?? '';
+  if (!token) {
+    socket?.disconnect();
+    socket = null;
+    socketToken = '';
+    return;
+  }
+  if (socket && socketToken === token) return;
+  socket?.disconnect();
+  socketToken = token;
+  socket = io({ path: '/socket.io', auth: { token }, transports: ['websocket', 'polling'] });
+  socket.on('changed', (e: { areas: string[] }) => listeners.forEach((l) => l(e.areas)));
+  socket.on('connect', () => statusListeners.forEach((l) => l(true)));
+  socket.on('disconnect', () => statusListeners.forEach((l) => l(false)));
+}
+window.addEventListener('clinic-session', () => {
+  if (listeners.size) ensureSocket();
+});
+
+export function useLive(areas: string[], onChange: () => void) {
+  const cb = useRef(onChange);
+  cb.current = onChange;
+  const key = areas.join(',');
+  useEffect(() => {
+    ensureSocket();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const l = (changed: string[]) => {
+      if (!changed.some((a) => key.split(',').includes(a))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => cb.current(), 250); // gom nhiều tín hiệu liền nhau thành một lần tải
+    };
+    listeners.add(l);
+    return () => {
+      clearTimeout(timer);
+      listeners.delete(l);
+    };
+  }, [key]);
+}
+
+/** Trạng thái kết nối, để hiện chấm "Trực tiếp". */
+export function useLiveStatus() {
+  const [on, setOn] = useState(!!socket?.connected);
+  useEffect(() => {
+    ensureSocket();
+    setOn(!!socket?.connected);
+    statusListeners.add(setOn);
+    return () => {
+      statusListeners.delete(setOn);
+    };
+  }, []);
+  return on;
+}
