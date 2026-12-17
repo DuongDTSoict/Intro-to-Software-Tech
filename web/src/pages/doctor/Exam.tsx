@@ -26,7 +26,7 @@ import {
 } from 'antd';
 import { ArrowLeftOutlined, DeleteOutlined, ExperimentOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import { errorMessage, get, post, put } from '../../api';
-import { ageText, fmtDate, genderText, money } from '../../format';
+import { ageText, fmtDate, genderText, money, rxQuantity } from '../../format';
 import { LAB_STATUS, StatusTag, VISIT_STATUS, SERVICE_TYPE } from '../../labels';
 import VisitHistory, { LabResults, RecordView, RxTable } from '../../components/VisitHistory';
 import SlotPicker, { Choice } from '../../components/SlotPicker';
@@ -313,7 +313,8 @@ export default function Exam() {
                       width: 280,
                       render: (_, r) => {
                         const m = r.medicineId ? medById.get(r.medicineId) : null;
-                        const qty = Math.ceil(r.dosePerTime * r.timesPerDay * r.days);
+                        const qty = m ? rxQuantity(r.dosePerTime, r.timesPerDay, r.days, m.dosesPerUnit) : 0;
+                        const totalDoses = r.dosePerTime * r.timesPerDay * r.days;
                         return (
                           <>
                             <Select
@@ -327,7 +328,12 @@ export default function Exam() {
                             />
                             {m && (
                               <div style={{ fontSize: 12, marginTop: 2 }}>
-                                Tồn {m.available} {m.unit} · cần {qty}
+                                Tồn {m.available} {m.unit} · cần {qty} {m.unit}
+                                {m.dosesPerUnit && (
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    {' '}(tổng {+totalDoses.toFixed(2)} {m.doseUnit}, {m.dosesPerUnit} {m.doseUnit}/{m.unit})
+                                  </Typography.Text>
+                                )}
                                 {qty > m.available && <Tag color="orange" style={{ marginLeft: 4 }}>thiếu {qty - Math.max(0, m.available)} → mua ngoài</Tag>}
                               </div>
                             )}
@@ -338,7 +344,21 @@ export default function Exam() {
                         );
                       },
                     },
-                    { title: 'Liều/lần', width: 90, render: (_, r) => <InputNumber min={0.25} step={0.5} value={r.dosePerTime} onChange={(x) => updateRow(r.key, { dosePerTime: Number(x) })} style={{ width: '100%' }} /> },
+                    {
+                      title: 'Liều/lần',
+                      width: 100,
+                      render: (_, r) => {
+                        const m = r.medicineId ? medById.get(r.medicineId) : null;
+                        const doseUnit = m?.doseUnit || m?.unit;
+                        const whole = m?.doseUnit && m.doseUnit !== 'ml'; // nhát xịt, giọt: số nguyên
+                        return (
+                          <>
+                            <InputNumber min={whole ? 1 : 0.25} step={whole ? 1 : 0.5} precision={whole ? 0 : undefined} value={r.dosePerTime} onChange={(x) => updateRow(r.key, { dosePerTime: Number(x) })} style={{ width: '100%' }} />
+                            {doseUnit && <div style={{ fontSize: 12, marginTop: 2, color: '#888' }}>{doseUnit}/lần</div>}
+                          </>
+                        );
+                      },
+                    },
                     { title: 'Lần/ngày', width: 90, render: (_, r) => <InputNumber min={1} max={6} value={r.timesPerDay} onChange={(x) => updateRow(r.key, { timesPerDay: Number(x) })} style={{ width: '100%' }} /> },
                     { title: 'Số ngày', width: 90, render: (_, r) => <InputNumber min={1} max={90} value={r.days} onChange={(x) => updateRow(r.key, { days: Number(x) })} style={{ width: '100%' }} /> },
                     { title: 'Cách dùng', render: (_, r) => <Input placeholder="Uống sau ăn" value={r.usage} onChange={(e) => updateRow(r.key, { usage: e.target.value })} /> },

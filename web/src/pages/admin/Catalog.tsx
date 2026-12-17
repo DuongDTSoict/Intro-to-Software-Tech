@@ -5,6 +5,7 @@ import { errorMessage, get, post, put } from '../../api';
 import { fmtDate, money } from '../../format';
 import { SERVICE_TYPE } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
+import MoneyInput from '../../components/MoneyInput';
 
 type Kind = 'service' | 'medicine' | 'room' | 'specialty';
 const URL: Record<Kind, string> = { service: '/admin/services', medicine: '/admin/medicines', room: '/admin/rooms', specialty: '/admin/specialties' };
@@ -36,6 +37,8 @@ export default function Catalog() {
   };
   const save = async () => {
     const v = await form.validateFields();
+    // Thuốc: gửi null để xóa quy cách đa liều khi bỏ trống (undefined bị bỏ khỏi JSON).
+    if (editing!.kind === 'medicine') Object.assign(v, { doseUnit: v.doseUnit || null, dosesPerUnit: v.doseUnit ? v.dosesPerUnit : null });
     try {
       if (editing!.row.id) await put(`${URL[editing!.kind]}/${editing!.row.id}`, v);
       else await post(URL[editing!.kind], v);
@@ -120,6 +123,7 @@ export default function Catalog() {
                     { title: 'Tên', render: (_, m) => <b>{m.name} {m.strength}</b> },
                     { title: 'Hoạt chất', dataIndex: 'activeIngredient' },
                     { title: 'Đơn vị', dataIndex: 'unit' },
+                    { title: 'Quy cách liều', render: (_, m) => (m.doseUnit && m.dosesPerUnit ? `${m.dosesPerUnit} ${m.doseUnit}/${m.unit}` : `1 liều = 1 ${m.unit}`) },
                     { title: 'Giá bán', dataIndex: 'price', align: 'right', render: money },
                     { title: 'Tồn tối thiểu', dataIndex: 'minStock', align: 'right' },
                     activeCol('medicine'),
@@ -181,7 +185,7 @@ export default function Catalog() {
               <Form.Item name="name" label="Tên dịch vụ" rules={[{ required: true }]}><Input /></Form.Item>
               <Form.Item name="type" label="Loại" rules={[{ required: true }]}><Select options={Object.entries(SERVICE_TYPE).map(([value, label]) => ({ value, label }))} /></Form.Item>
               <Form.Item name="price" label="Giá (đ)" rules={[{ required: true }]} extra={editing?.row.id ? 'Đổi giá không ảnh hưởng hóa đơn đã lập; giá cũ được lưu vào lịch sử.' : undefined}>
-                <InputNumber min={0} step={10000} style={{ width: '100%' }} />
+                <MoneyInput step={10000} placeholder="Ví dụ 150.000" />
               </Form.Item>
               <Form.Item name="specialtyId" label="Chuyên khoa"><Select allowClear options={specialties.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
               <Form.Item name="roomId" label="Phòng thực hiện (cho cận lâm sàng)"><Select allowClear options={rooms.map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }))} /></Form.Item>
@@ -193,7 +197,23 @@ export default function Catalog() {
               <Form.Item name="activeIngredient" label="Hoạt chất" rules={[{ required: true }]} extra="Dùng để cảnh báo trùng hoạt chất và dị ứng"><Input /></Form.Item>
               <Form.Item name="strength" label="Hàm lượng"><Input placeholder="500mg" /></Form.Item>
               <Form.Item name="unit" label="Đơn vị" rules={[{ required: true }]}><Select options={['viên', 'gói', 'chai', 'tuýp', 'ống', 'lọ', 'hộp'].map((u) => ({ value: u, label: u }))} /></Form.Item>
-              <Form.Item name="price" label="Giá bán (đ)" rules={[{ required: true }]}><InputNumber min={0} step={500} style={{ width: '100%' }} /></Form.Item>
+              <Form.Item
+                name="doseUnit"
+                label="Đơn vị liều (thuốc đa liều)"
+                extra="Bỏ trống với viên, gói, ống. Lọ xịt, chai siro, lọ nhỏ: chọn đơn vị bác sĩ kê mỗi lần dùng."
+              >
+                <Select allowClear placeholder="Mỗi liều là 1 đơn vị bán" options={['nhát xịt', 'ml', 'giọt'].map((u) => ({ value: u, label: u }))} />
+              </Form.Item>
+              <Form.Item noStyle shouldUpdate={(a, b) => a.doseUnit !== b.doseUnit || a.unit !== b.unit}>
+                {({ getFieldValue }) =>
+                  getFieldValue('doseUnit') && (
+                    <Form.Item name="dosesPerUnit" label={`Số ${getFieldValue('doseUnit')} trong 1 ${getFieldValue('unit') ?? 'đơn vị'}`} rules={[{ required: true, message: 'Nhập số liều trong một đơn vị bán' }]}>
+                      <InputNumber min={1} style={{ width: '100%' }} placeholder="Ví dụ lọ xịt 120 nhát, chai 100 ml" />
+                    </Form.Item>
+                  )
+                }
+              </Form.Item>
+              <Form.Item name="price" label="Giá bán (đ)" rules={[{ required: true }]}><MoneyInput step={500} placeholder="Ví dụ 25.000" /></Form.Item>
               <Form.Item name="minStock" label="Mức tồn tối thiểu"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
             </>
           )}

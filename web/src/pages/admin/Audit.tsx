@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Select, Table, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import { get } from '../../api';
-import { fmtDateTime } from '../../format';
+import { fmtDateTime, money } from '../../format';
 import { ROLE } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
 
@@ -22,6 +22,8 @@ const parse = (s?: string | null): Record<string, unknown> | null => {
     return { 'Giá trị': s };
   }
 };
+/** Các trường là số tiền: hiện 90.000 đ thay vì 90000. */
+const MONEY_KEYS = new Set(['price', 'importPrice', 'amount', 'total', 'discount', 'revenue']);
 const show = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : v === true ? 'Có' : v === false ? 'Không' : String(v));
 
 /** Chi tiết một dòng nhật ký: bảng trường | trước | sau, đọc được thay vì JSON thô. */
@@ -35,7 +37,7 @@ function Detail({ oldValue, newValue }: { oldValue?: string | null; newValue?: s
       pagination={false}
       rowKey="k"
       style={{ maxWidth: 900 }}
-      dataSource={keys.map((k) => { const fix = (v: unknown) => (k === 'role' && typeof v === 'string' ? ROLE[v] ?? v : v); return { k, before: fix(a?.[k]), after: fix(b?.[k]) }; })}
+      dataSource={keys.map((k) => { const fix = (v: unknown) => (k === 'role' && typeof v === 'string' ? ROLE[v] ?? v : MONEY_KEYS.has(k) && typeof v === 'number' ? money(v) : v); return { k, before: fix(a?.[k]), after: fix(b?.[k]) }; })}
       columns={[
         { title: 'Thông tin', dataIndex: 'k', width: 160, render: (k: string) => FIELD[k] ?? k },
         ...(a ? [{ title: both ? 'Trước' : 'Giá trị', dataIndex: 'before', render: show }] : []),

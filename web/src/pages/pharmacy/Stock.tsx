@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import { errorMessage, get, post } from '../../api';
 import { fmtDate, fmtDateTime, money } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
+import MoneyInput from '../../components/MoneyInput';
 
 const TXN: Record<string, [string, string]> = { IMPORT: ['Nhập', 'green'], DISPENSE: ['Phát', 'blue'], DISPOSE: ['Hủy', 'red'], ADJUST: ['Kiểm kê', 'gold'] };
 
@@ -187,7 +188,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
           </Space.Compact>
           <Space.Compact block>
             <Form.Item name="quantity" label="Số lượng" rules={[{ required: true }]} style={{ flex: 1 }}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-            <Form.Item name="importPrice" label="Giá nhập (đ)" rules={[{ required: true }]} style={{ flex: 1 }}><InputNumber min={0} step={100} style={{ width: '100%' }} /></Form.Item>
+            <Form.Item name="importPrice" label="Giá nhập (đ)" rules={[{ required: true }]} style={{ flex: 1 }}><MoneyInput step={100} /></Form.Item>
           </Space.Compact>
           <Form.Item name="supplier" label="Nhà cung cấp"><Input /></Form.Item>
         </Form>

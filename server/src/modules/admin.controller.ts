@@ -174,6 +174,7 @@ export class AdminController {
         activeIngredient: required(body.activeIngredient, 'Nhập hoạt chất'),
         strength: body.strength || null,
         unit: required(body.unit, 'Nhập đơn vị'),
+        ...doseFields(body),
         price: Number(body.price) || 0,
         minStock: Number(body.minStock) || 0,
       },
@@ -190,6 +191,7 @@ export class AdminController {
         activeIngredient: body.activeIngredient,
         strength: body.strength,
         unit: body.unit,
+        ...doseFields(body),
         price: body.price === undefined ? undefined : Number(body.price),
         minStock: body.minStock === undefined ? undefined : Number(body.minStock),
         active: body.active,
@@ -383,4 +385,13 @@ export class AdminController {
       take: Math.min(Number(take) || 300, 1000),
     });
   }
+}
+
+/** Đơn vị liều và số liều/đơn vị bán: chỉ có nghĩa khi đi cùng nhau, nhập thiếu một trong hai thì coi như thuốc một liều/đơn vị. */
+function doseFields(body: any): { doseUnit?: string | null; dosesPerUnit?: number | null } {
+  if (body.doseUnit === undefined && body.dosesPerUnit === undefined) return {};
+  const unit = typeof body.doseUnit === 'string' ? body.doseUnit.trim() : '';
+  const per = Number(body.dosesPerUnit);
+  if (!unit || !(per > 0)) return { doseUnit: null, dosesPerUnit: null };
+  return { doseUnit: unit, dosesPerUnit: per };
 }
