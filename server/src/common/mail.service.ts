@@ -49,10 +49,10 @@ export class MailService {
 
 export const mailLayout = (title: string, body: string) => `
 <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden">
-  <div style="background:#0f766e;color:#fff;padding:14px 20px;font-weight:600">Phòng khám Việt Tâm</div>
+  <div style="background:#0f766e;color:#fff;padding:14px 20px;font-weight:600">Phòng khám Tai Mũi Họng Việt Tâm</div>
   <div style="padding:20px;color:#111">
     <h2 style="margin:0 0 12px;font-size:18px">${title}</h2>
     ${body}
   </div>
-  <div style="padding:12px 20px;background:#f8fafc;color:#64748b;font-size:12px">Phòng khám Việt Tâm · Số 96 Võ Thị Sáu, Phường Bạch Mai, Thành phố Bạch Mai · Hotline: 024 3800 0000<br>Email tự động, vui lòng không trả lời.</div>
+  <div style="padding:12px 20px;background:#f8fafc;color:#64748b;font-size:12px">Phòng khám Tai Mũi Họng Việt Tâm · Số 96 Võ Thị Sáu, Phường Bạch Mai, Hà Nội · Hotline: 1900 6868<br>Email tự động, vui lòng không trả lời.</div>
 </div>`;

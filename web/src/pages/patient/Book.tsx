@@ -98,7 +98,7 @@ export default function Book() {
               <Descriptions.Item label="Giờ">{choice.slot ?? '—'}</Descriptions.Item>
             </Descriptions>
             <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-              Vui lòng đến trước giờ hẹn 10 phút. Đến muộn quá 15 phút sẽ được xếp chung với khách đến trực tiếp. Có thể tự hủy trước giờ khám ít nhất 2 giờ.
+              Vui lòng đến trước giờ hẹn 10 phút. Đến muộn quá 15 phút sẽ được xếp chung với khách đến trực tiếp. Có thể tự hủy trước giờ khám ít nhất 1 tiếng.
             </Typography.Paragraph>
             <Button type="primary" block size="large" disabled={!ready} loading={saving} onClick={submit}>
               Đặt lịch

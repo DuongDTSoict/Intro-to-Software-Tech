@@ -32,10 +32,10 @@ const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[
 const toMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
 
 const REASONS = {
-  'Nội tổng quát': ['Đau đầu, chóng mặt', 'Tái khám tăng huyết áp', 'Đau thượng vị, ợ chua', 'Khám sức khỏe định kỳ', 'Mệt mỏi, mất ngủ', 'Tái khám đái tháo đường', 'Ho kéo dài 2 tuần'],
-  'Nhi khoa': ['Sốt, ho, sổ mũi', 'Tiêu chảy 2 ngày', 'Biếng ăn, chậm tăng cân', 'Phát ban', 'Đau họng, sốt nhẹ', 'Tái khám viêm phế quản'],
-  'Tai Mũi Họng': ['Đau họng, nuốt vướng', 'Ù tai', 'Ngạt mũi, chảy mũi kéo dài', 'Đau tai', 'Khàn tiếng 1 tuần', 'Viêm xoang tái phát'],
-  'Da liễu': ['Nổi mẩn ngứa', 'Mụn trứng cá', 'Ngứa da về đêm', 'Rụng tóc', 'Nấm da', 'Tái khám viêm da cơ địa'],
+  'Tai Mũi Họng tổng quát': ['Đau họng, nuốt vướng', 'Khàn tiếng', 'Ho khan, vướng họng', 'Hắt hơi, ngạt mũi', 'Nóng rát họng', 'Khám tai mũi họng định kỳ'],
+  'Tai Mũi Họng trẻ em': ['Sốt, ho, sổ mũi', 'Bé ngủ ngáy, thở miệng', 'Bé kéo tai, quấy khóc', 'Đau họng, sốt cao', 'Tái khám viêm tai giữa'],
+  'Mũi xoang': ['Chảy mũi đặc, đau vùng má', 'Ngạt mũi kéo dài', 'Viêm xoang tái phát', 'Chảy máu mũi', 'Tái khám viêm xoang'],
+  'Tai - Thính học': ['Ù tai', 'Đau tai, nghe kém', 'Chóng mặt khi xoay đầu', 'Nghe kém dần', 'Ngứa tai, chảy dịch tai'],
 };
 const CANCEL = ['Bận việc đột xuất', 'Đã đỡ, không cần khám', 'Đổi sang ngày khác', 'Con ốm, không đi được'];
 
@@ -54,7 +54,7 @@ async function newPatient(child) {
       gender: nam ? 'NAM' : 'NU',
       phone: `09${rand(10000000, 99999999)}`,
       nationalId: encryptText(nid),
-      address: `${rand(1, 250)} ${pick(['Nguyễn Trãi, Q.5', 'Lạc Long Quân, Q.11', 'Âu Cơ, Tân Phú', 'Nguyễn Oanh, Gò Vấp', 'Xô Viết Nghệ Tĩnh, Bình Thạnh', 'Trường Chinh, Tân Bình'])}, TP.HCM`,
+      address: `Số ${rand(1, 250)} ${pick(['đường Lê Thanh Nghị, Phường Bạch Mai', 'đường Đại Cồ Việt, Phường Hai Bà Trưng', 'đường Láng, Phường Láng', 'đường Định Công, Phường Định Công', 'đường Xã Đàn, Phường Kim Liên', 'đường Tam Trinh, Phường Hoàng Mai'])}, Hà Nội`,
       relation: child ? 'Con' : null,
     },
   });

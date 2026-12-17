@@ -83,7 +83,17 @@ export default function Register() {
             <Row gutter={8} wrap={false}>
               <Col flex="auto">
                 <Form.Item name="email" noStyle rules={[{ required: true, type: 'email', message: 'Email không hợp lệ' }]}>
-                  <Input autoComplete="email" />
+                  <Input
+                    autoComplete="email"
+                    onChange={(e) => {
+                      // Đổi email sau khi đã gửi mã: mã cũ không dùng được cho email mới, phải gửi lại.
+                      if (otpInfo && e.target.value.trim().toLowerCase() !== otpInfo.email.trim().toLowerCase()) {
+                        setOtpInfo(undefined);
+                        setWait(0);
+                        form.setFieldValue('otp', undefined);
+                      }
+                    }}
+                  />
                 </Form.Item>
               </Col>
               <Col>

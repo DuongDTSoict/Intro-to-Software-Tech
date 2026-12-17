@@ -169,10 +169,10 @@ async function seedBase() {
     data: { email: 'benhnhan@phongkham.vn', phone: '0901234567', role: 'PATIENT', passwordHash: hash },
   });
   const patientRows = [
-    { code: 'BN000001', fullName: 'Trần Thị Hoa', dob: new Date('1988-04-12'), gender: 'NU', phone: '0901234567', address: '12 Nguyễn Trãi, Q.1, TP.HCM', allergies: 'Penicillin, Amoxicillin', medicalHistory: 'Viêm dạ dày (2022)', accountId: acc.id },
-    { code: 'BN000002', fullName: 'Nguyễn Minh Khôi', dob: new Date('2019-09-03'), gender: 'NAM', phone: '0901234567', address: '12 Nguyễn Trãi, Q.1, TP.HCM', relation: 'Con', accountId: acc.id },
-    { code: 'BN000003', fullName: 'Lê Văn Tâm', dob: new Date('1965-01-20'), gender: 'NAM', phone: '0912000111', address: '45 Lê Lợi, Q.3, TP.HCM', medicalHistory: 'Tăng huyết áp, đái tháo đường type 2' },
-    { code: 'BN000004', fullName: 'Phạm Ngọc Mai', dob: new Date('1995-07-08'), gender: 'NU', phone: '0933444555', address: '8 Cách Mạng Tháng 8, Q.10, TP.HCM' },
+    { code: 'BN000001', fullName: 'Trần Thị Hoa', dob: new Date('1988-04-12'), gender: 'NU', phone: '0901234567', address: 'Số 12 đường Lê Thanh Nghị, Phường Bạch Mai, Hà Nội', allergies: 'Penicillin, Amoxicillin', medicalHistory: 'Viêm dạ dày (2022)', accountId: acc.id },
+    { code: 'BN000002', fullName: 'Nguyễn Minh Khôi', dob: new Date('2019-09-03'), gender: 'NAM', phone: '0901234567', address: 'Số 12 đường Lê Thanh Nghị, Phường Bạch Mai, Hà Nội', relation: 'Con', accountId: acc.id },
+    { code: 'BN000003', fullName: 'Lê Văn Tâm', dob: new Date('1965-01-20'), gender: 'NAM', phone: '0912000111', address: 'Số 45 đường Láng, Phường Láng, Hà Nội', medicalHistory: 'Tăng huyết áp, đái tháo đường type 2' },
+    { code: 'BN000004', fullName: 'Phạm Ngọc Mai', dob: new Date('1995-07-08'), gender: 'NU', phone: '0933444555', address: 'Số 8 đường Xã Đàn, Phường Kim Liên, Hà Nội' },
     { code: 'BN000005', fullName: 'Đặng Quốc Huy', dob: new Date('1979-11-30'), gender: 'NAM', phone: '0977888999', address: '102 Phan Xích Long, Phú Nhuận' },
   ];
   const pt: number[] = [];
@@ -277,7 +277,7 @@ async function seedMore() {
   const demNu = ['Thị', 'Ngọc', 'Thu', 'Thanh', 'Bảo', 'Khánh', 'Mỹ', 'Phương'];
   const tenNam = ['Anh', 'Bảo', 'Cường', 'Dũng', 'Hải', 'Hiếu', 'Khang', 'Long', 'Nam', 'Phúc', 'Quân', 'Sơn', 'Thắng', 'Trung', 'Tuấn', 'Vinh'];
   const tenNu = ['An', 'Chi', 'Diệp', 'Giang', 'Hà', 'Hạnh', 'Lan', 'Linh', 'My', 'Nhung', 'Oanh', 'Quỳnh', 'Thảo', 'Trang', 'Vy', 'Yến'];
-  const streets = ['Nguyễn Thị Minh Khai, Q.3', 'Võ Văn Tần, Q.3', 'Điện Biên Phủ, Bình Thạnh', 'Lý Thường Kiệt, Q.10', 'Hai Bà Trưng, Q.1', 'Phan Đăng Lưu, Phú Nhuận', 'Quang Trung, Gò Vấp', 'Cộng Hòa, Tân Bình', 'Lê Văn Việt, TP. Thủ Đức', 'Kinh Dương Vương, Q.6'];
+  const streets = ['đường Giải Phóng, Phường Bạch Mai', 'Phố Huế, Phường Hai Bà Trưng', 'đường Minh Khai, Phường Vĩnh Tuy', 'đường Trường Chinh, Phường Kim Liên', 'đường Kim Mã, Phường Giảng Võ', 'đường Nguyễn Trãi, Phường Thanh Xuân', 'đường Cầu Giấy, Phường Cầu Giấy', 'đường Trương Định, Phường Tương Mai', 'đường Hoàng Quốc Việt, Phường Nghĩa Đô', 'đường Tôn Đức Thắng, Phường Văn Miếu - Quốc Tử Giám'];
   const histories = [null, null, null, 'Tăng huyết áp', 'Hen phế quản', 'Viêm mũi dị ứng', 'Đái tháo đường type 2', 'Rối loạn mỡ máu', 'Viêm dạ dày'];
   const allergies = [null, null, null, null, null, 'Penicillin', 'Aspirin', 'Hải sản', 'Sulfamid'];
 
@@ -300,7 +300,7 @@ async function seedMore() {
         gender: nam ? 'NAM' : 'NU',
         phone,
         nationalId: encryptText(nationalId),
-        address: `${between(1, 300)} ${pick(streets)}, TP.HCM`,
+        address: `Số ${between(1, 300)} ${pick(streets)}, Hà Nội`,
         medicalHistory: child ? null : pick(histories),
         allergies: pick(allergies),
         relation: child ? 'Con' : null,

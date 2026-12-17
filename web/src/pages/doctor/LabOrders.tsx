@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App, Button, Form, Input, Modal, Segmented, Table, Upload } from 'antd';
-import { ReloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { App, Button, Form, Input, InputNumber, Modal, Segmented, Select, Space, Table, Tag, Typography, Upload } from 'antd';
+import { CheckOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
 import { ageText, fmtDateTime, genderText, useInterval } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
+import { FLAG_TEXT, type LabTemplate, findTemplate, flagOf, normalOf, refOf, refText, suggestConclusion, toText } from './labTemplates';
 
 const toBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -23,6 +24,10 @@ export default function LabOrders() {
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [autoConclusion, setAutoConclusion] = useState(true);
+  const tpl: LabTemplate | null = current ? findTemplate(current.service.name) : null;
+  const gender = current?.visit.patient.gender;
 
   const load = useCallback(() => get('/doctor/lab-orders', { status: tab }).then(setRows), [tab]);
   useEffect(() => {
@@ -35,10 +40,30 @@ export default function LabOrders() {
   const open = (o: any) => {
     setCurrent(o);
     setFile(null);
+    setValues({});
+    setAutoConclusion(true);
     form.resetFields();
+  };
+  const setValue = (key: string, v: unknown) => {
+    const next = { ...values, [key]: v };
+    setValues(next);
+    if (autoConclusion && tpl) form.setFieldValue('conclusion', suggestConclusion(tpl, next, gender));
+  };
+  const fillNormal = () => {
+    if (!tpl) return;
+    const next = Object.fromEntries(tpl.fields.map((f) => [f.key, normalOf(f, gender)]));
+    setValues(next);
+    if (autoConclusion) form.setFieldValue('conclusion', suggestConclusion(tpl, next, gender));
   };
   const save = async () => {
     const v = await form.validateFields();
+    if (tpl) {
+      const missing = tpl.fields.filter((f) => values[f.key] === undefined || values[f.key] === null || values[f.key] === '');
+      if (missing.length === tpl.fields.length) return message.error('Nhập ít nhất một chỉ số');
+      const extra = (v.note ?? '').trim();
+      v.resultValues = toText(tpl, values, gender) + (extra ? `\nGhi chú: ${extra}` : '');
+      delete v.note;
+    }
     setSaving(true);
     try {
       await post(`/doctor/lab-orders/${current.id}/result`, {
@@ -83,14 +108,92 @@ export default function LabOrders() {
             : { title: 'Kết luận', dataIndex: 'conclusion' },
         ]}
       />
-      <Modal open={!!current} title={`${current?.service.name} · ${current?.visit.patient.fullName}`} okText="Trả kết quả" onOk={save} confirmLoading={saving} onCancel={() => setCurrent(null)} width={640} destroyOnHidden>
+      <Modal open={!!current} title={`${current?.service.name} · ${current?.visit.patient.fullName}`} okText="Trả kết quả" onOk={save} confirmLoading={saving} onCancel={() => setCurrent(null)} width={tpl ? 820 : 640} destroyOnHidden>
         <Form form={form} layout="vertical">
-          <Form.Item name="resultValues" label="Chỉ số">
-            <Input.TextArea rows={5} placeholder={'Mỗi chỉ số một dòng, ví dụ:\nWBC: 7.2 G/L (4-10)\nHGB: 135 g/L (120-160)'} />
+          {tpl ? (
+            <>
+              <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
+                <Typography.Text strong>{tpl.imaging ? 'Mô tả hình ảnh' : 'Chỉ số'}</Typography.Text>
+                <Button size="small" icon={<CheckOutlined />} onClick={fillNormal}>
+                  Điền giá trị bình thường
+                </Button>
+              </Space>
+              <Table
+                size="small"
+                rowKey="key"
+                pagination={false}
+                dataSource={tpl.fields}
+                style={{ marginBottom: 16 }}
+                columns={[
+                  { title: tpl.imaging ? 'Bộ phận' : 'Chỉ số', dataIndex: 'label' },
+                  {
+                    title: 'Kết quả',
+                    width: tpl.imaging ? 300 : 150,
+                    render: (_, f) =>
+                      f.kind === 'num' ? (
+                        <InputNumber
+                          style={{ width: '100%' }}
+                          step={f.step ?? 1}
+                          min={0}
+                          decimalSeparator=","
+                          value={values[f.key] as number | undefined}
+                          onChange={(v) => setValue(f.key, v)}
+                          addonAfter={f.unit || undefined}
+                        />
+                      ) : (
+                        <Select
+                          style={{ width: '100%' }}
+                          placeholder="Chọn"
+                          value={values[f.key] as string | undefined}
+                          onChange={(v) => setValue(f.key, v)}
+                          options={f.options.map((o) => ({ value: o, label: o }))}
+                        />
+                      ),
+                  },
+                  ...(tpl.imaging ? [] : [{ title: 'Tham chiếu', width: 110, render: (_: unknown, f: any) => (f.kind === 'num' ? <span className="muted">{refText(refOf(f, gender))}</span> : <span className="muted">{f.normal}</span>) }]),
+                  {
+                    title: '',
+                    width: 90,
+                    render: (_, f) => {
+                      const flag = flagOf(f, values[f.key], gender);
+                      return flag ? <Tag color={flag === 'L' ? 'blue' : 'red'}>{FLAG_TEXT[flag]}</Tag> : values[f.key] !== undefined && values[f.key] !== null ? <Tag color="green">Bình thường</Tag> : null;
+                    },
+                  },
+                ]}
+              />
+              <Form.Item name="note" label="Ghi chú thêm (không bắt buộc)">
+                <Input placeholder={tpl.imaging ? 'Mô tả thêm nếu có' : 'Nhận xét thêm về mẫu bệnh phẩm nếu có'} />
+              </Form.Item>
+            </>
+          ) : (
+            <Form.Item name="resultValues" label="Chỉ số">
+              <Input.TextArea rows={5} placeholder={'Mỗi chỉ số một dòng, ví dụ:\nWBC: 7.2 G/L (4-10)\nHGB: 135 g/L (120-160)'} />
+            </Form.Item>
+          )}
+          <Form.Item
+            name="conclusion"
+            label={tpl ? 'Kết luận (tự gợi ý theo chỉ số, có thể sửa)' : 'Kết luận'}
+            rules={[{ required: true, message: 'Nhập kết luận' }]}
+            style={{ marginBottom: tpl ? 8 : undefined }}
+          >
+            <Input.TextArea rows={2} onChange={() => setAutoConclusion(false)} />
           </Form.Item>
-          <Form.Item name="conclusion" label="Kết luận" rules={[{ required: true, message: 'Nhập kết luận' }]}>
-            <Input.TextArea rows={2} />
-          </Form.Item>
+          {tpl && (
+            <Space wrap size={[6, 6]} style={{ marginBottom: 16 }}>
+              {tpl.conclusions.map((c) => (
+                <Tag
+                  key={c}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    form.setFieldValue('conclusion', c);
+                    setAutoConclusion(false);
+                  }}
+                >
+                  {c}
+                </Tag>
+              ))}
+            </Space>
+          )}
           <Upload
             accept=".png,.jpg,.jpeg,.pdf"
             maxCount={1}

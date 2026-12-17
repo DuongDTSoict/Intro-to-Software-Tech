@@ -145,7 +145,7 @@ export class BillingService {
       await tx.labOrder.updateMany({ where: { id: { in: inv.items.map((i) => i.refId!) } }, data: { status: LabStatus.CANCELLED } });
       await tx.visit.update({ where: { id: inv.visitId }, data: { status: VisitStatus.WAITING, priority: Priority.BACK_FROM_LAB } });
     });
-    await this.audit.log(user, 'CANCEL', 'Invoice', invoiceId);
+    await this.audit.log(user, 'CANCEL', 'Invoice', invoiceId, { status: inv.status }, { status: InvoiceStatus.CANCELLED, total: inv.total });
     return { ok: true };
   }
 

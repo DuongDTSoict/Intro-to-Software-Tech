@@ -110,7 +110,7 @@ export class AuthController {
     }
     await this.prisma.account.update({ where: { id: acc.id }, data: { failedLogins: 0, lockedUntil: null } });
     const tokens = await this.issueTokens(acc.id);
-    await this.audit.log(tokens.user, 'LOGIN', 'Account', acc.id, undefined, undefined, clientIp(req));
+    await this.audit.log(tokens.user, 'LOGIN', 'Account', acc.id, undefined, { email: acc.email, role: acc.role, browser: String(req.headers['user-agent'] ?? '').slice(0, 200) }, clientIp(req));
     return tokens;
   }
 

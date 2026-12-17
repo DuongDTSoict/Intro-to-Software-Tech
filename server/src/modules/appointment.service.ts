@@ -98,9 +98,9 @@ export class AppointmentService implements OnModuleInit {
     if (user.role === Role.PATIENT) {
       await this.assertOwnsPatient(user, appt.patientId);
       const start = slotDateTime(appt.date.toISOString().slice(0, 10), appt.slot);
-      // Quy tắc 3: bệnh nhân tự hủy trước giờ khám ít nhất 2 giờ.
+      // Quy tắc 3: bệnh nhân tự hủy trước giờ khám ít nhất 1 tiếng.
       if (start.getTime() - Date.now() < Rules.PATIENT_CANCEL_MIN_HOURS * 3600_000) {
-        throw new ForbiddenException(`Chỉ tự hủy được trước giờ khám ${Rules.PATIENT_CANCEL_MIN_HOURS} giờ. Vui lòng liên hệ lễ tân.`);
+        throw new ForbiddenException(`Chỉ tự hủy được trước giờ khám ít nhất ${Rules.PATIENT_CANCEL_MIN_HOURS} tiếng. Vui lòng liên hệ lễ tân.`);
       }
     }
     const updated = await this.prisma.appointment.update({

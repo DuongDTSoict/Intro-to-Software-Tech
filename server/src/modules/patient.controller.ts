@@ -130,7 +130,8 @@ export class PatientController {
   @Get('profiles/:id/history')
   async history(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     await this.appts.assertOwnsPatient(user, id);
-    await this.audit.log(user, 'VIEW', 'MedicalHistory', id);
+    const p = await this.prisma.patient.findUnique({ where: { id }, select: { code: true, fullName: true } });
+    await this.audit.log(user, 'VIEW', 'MedicalHistory', id, undefined, { patient: `${p?.code} · ${p?.fullName}` });
     const visits = await historyQuery(this.prisma, id);
     // Bệnh nhân chỉ xem lượt đã hoàn tất hoặc đang chờ phát thuốc (đã có kết luận).
     return visits.filter((v) => v.status === VisitStatus.COMPLETED || v.status === VisitStatus.AWAITING_DISPENSE);

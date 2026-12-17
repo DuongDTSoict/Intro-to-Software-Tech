@@ -27,7 +27,7 @@ export class FilesController {
     if (!allowed) throw new ForbiddenException();
     const file = path.join(UPLOAD_DIR, path.basename(order.attachment));
     if (!fs.existsSync(file)) throw new NotFoundException('Tệp không còn trên máy chủ');
-    await this.audit.log(user, 'VIEW', 'LabFile', orderId);
+    await this.audit.log(user, 'VIEW', 'LabFile', orderId, undefined, { patient: `${order.visit.patient.code} · ${order.visit.patient.fullName}`, file: order.attachment });
     res.setHeader('Content-Type', MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
     res.send(decryptBuffer(fs.readFileSync(file)));

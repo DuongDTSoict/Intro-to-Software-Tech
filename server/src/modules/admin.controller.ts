@@ -85,7 +85,7 @@ export class AdminController {
       where: { id },
       data: { active: !body.locked, account: { update: { status: body.locked ? 'LOCKED' : 'ACTIVE', failedLogins: 0, lockedUntil: null } } },
     });
-    await this.audit.log(user, body.locked ? 'LOCK' : 'UNLOCK', 'Staff', id);
+    await this.audit.log(user, body.locked ? 'LOCK' : 'UNLOCK', 'Staff', id, { active: s.active }, { active: !body.locked, staff: s.fullName });
     return { ok: true };
   }
 
@@ -298,7 +298,7 @@ export class AdminController {
   async exportReport(@Res() res: Response, @Query('from') from?: string, @Query('to') to?: string) {
     const st = await this.stats(from, to);
     const wb = new ExcelJS.Workbook();
-    wb.creator = 'Phòng khám Việt Tâm';
+    wb.creator = 'Phòng khám Tai Mũi Họng Việt Tâm';
     wb.created = new Date();
     const money = '#,##0" đ"';
     const head = (ws: ExcelJS.Worksheet) => {

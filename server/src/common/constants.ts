@@ -50,7 +50,7 @@ export const InvoiceStatus = {
 /** Các con số mặc định trong phần "Quy tắc nghiệp vụ". */
 export const Rules = {
   SLOT_MINUTES: 15,
-  PATIENT_CANCEL_MIN_HOURS: 2,
+  PATIENT_CANCEL_MIN_HOURS: 1,
   LATE_GRACE_MINUTES: 15,
   MAX_RX_DAYS: 30,
   MAX_RX_DAYS_CHRONIC: 90,
@@ -59,4 +59,4 @@ export const Rules = {
 };
 
 /** Nhóm bệnh mạn tính được kê đến 90 ngày (Thông tư 26/2025/TT-BYT) — danh sách rút gọn theo tiền tố ICD-10. */
-export const CHRONIC_ICD_PREFIXES = ['E10', 'E11', 'E78', 'I10', 'I11', 'I25', 'J44', 'J45', 'N18', 'K21'];
+export const CHRONIC_ICD_PREFIXES = ['J30', 'J31', 'J32', 'J33', 'J35', 'J37', 'H65.2', 'H65.3', 'H66.1', 'H66.2', 'H66.3', 'H90', 'H93.1', 'K21'];

@@ -20,6 +20,7 @@ import { NotifyService } from './modules/notify.service';
 import { MailService } from './common/mail.service';
 import { RealtimeGateway, RealtimeInterceptor } from './common/realtime';
 import { DecryptInterceptor } from './common/crypto';
+import { DemoDatesService } from './common/demo-dates';
 
 @Module({
   imports: [JwtModule.register({})],
@@ -43,6 +44,7 @@ import { DecryptInterceptor } from './common/crypto';
     MailService,
     NotifyService,
     RealtimeGateway,
+    DemoDatesService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: DecryptInterceptor },
     { provide: APP_INTERCEPTOR, useClass: RealtimeInterceptor },

@@ -56,7 +56,7 @@ export const ROLE: Record<string, string> = {
   ADMIN: 'Quản trị viên',
 };
 
-export const SERVICE_TYPE: Record<string, string> = { EXAM: 'Khám', LAB: 'Xét nghiệm', IMAGING: 'Chẩn đoán hình ảnh' };
+export const SERVICE_TYPE: Record<string, string> = { EXAM: 'Khám', LAB: 'Xét nghiệm, thăm dò', IMAGING: 'Nội soi, chẩn đoán hình ảnh' };
 export const INVOICE_TYPE: Record<string, string> = { LAB: 'Cận lâm sàng', FINAL: 'Cuối lượt' };
 
 export function StatusTag({ map, value }: { map: Record<string | number, Label>; value: string | number }) {

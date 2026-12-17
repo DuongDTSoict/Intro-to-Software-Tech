@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Alert, Button, Card, Divider, Form, Input, Space, Typography } from 'antd';
+import { Alert, Button, Card, Form, Input, Space, Typography } from 'antd';
 import { ClockCircleOutlined, EnvironmentOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
 import { homeFor, useAuth } from '../auth';
 import { errorMessage } from '../api';
-import { CLINIC_ADDRESS, CLINIC_NAME } from '../clinic';
+import { CLINIC_ADDRESS } from '../clinic';
+import Brand from '../components/Brand';
 
 const DEMO = [
   ['Bệnh nhân', 'benhnhan@phongkham.vn'],
@@ -20,14 +21,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     <div className="auth-wrap">
       <div className="auth-hero">
         <div className="auth-top">
-          <div className="brand" style={{ padding: 0, fontSize: 18 }}>
-            <span className="brand-mark">
-              <svg width="16" height="16" viewBox="0 0 32 32">
-                <path d="M12 4h8v8h8v8h-8v8h-8v-8H4v-8h8z" fill="white" />
-              </svg>
-            </span>
-            {CLINIC_NAME}
-          </div>
+          <Brand size={42} />
           <div className="auth-address">
             <span>{CLINIC_ADDRESS}</span>
             <EnvironmentOutlined style={{ color: '#5eead4', fontSize: 16, marginTop: 2 }} />
@@ -36,7 +30,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         <div>
           <div className="auth-accent-bar" />
           <h1>
-            Sức khỏe của bạn là <span className="accent">trọng trách</span> của chúng tôi
+            Chăm sóc <span className="accent">tai, mũi, họng</span> cho cả gia đình bạn
           </h1>
         </div>
         <div className="auth-hours">
@@ -92,10 +86,7 @@ export default function Login() {
         <div style={{ marginTop: 16, textAlign: 'center' }}>
           Chưa có tài khoản? <Link to="/dang-ky">Đăng ký</Link>
         </div>
-        <Divider plain style={{ fontSize: 12 }}>
-          Tài khoản dùng thử · mật khẩu 123456
-        </Divider>
-        <Space wrap size={[6, 6]}>
+        <Space wrap size={[6, 6]} style={{ marginTop: 16 }}>
           {DEMO.map(([label, email]) => (
             <Button key={email} size="small" onClick={() => form.setFieldsValue({ email, password: '123456' })}>
               {label}

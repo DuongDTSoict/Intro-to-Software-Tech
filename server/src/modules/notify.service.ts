@@ -53,7 +53,7 @@ export class NotifyService implements OnModuleInit {
       kind,
       to,
       `${title} - ${a.slot} ${a.date.toISOString().slice(0, 10).split('-').reverse().join('/')}`,
-      mailLayout(title, `${this.details(a)}<p>Vui lòng đến trước giờ hẹn 10 phút. Đến muộn quá 15 phút sẽ được xếp chung với khách đến trực tiếp. Bạn có thể tự hủy lịch trên web trước giờ khám ít nhất 2 giờ.</p>`),
+      mailLayout(title, `${this.details(a)}<p>Vui lòng đến trước giờ hẹn 10 phút. Đến muộn quá 15 phút sẽ được xếp chung với khách đến trực tiếp. Bạn có thể tự hủy lịch trên web trước giờ khám ít nhất 1 tiếng.</p>`),
     );
     // Đặt trong vòng 24 giờ: email xác nhận đã thay cho email nhắc.
     if (slotDateTime(a.date.toISOString().slice(0, 10), a.slot).getTime() - Date.now() < REMIND_BEFORE_MS) {

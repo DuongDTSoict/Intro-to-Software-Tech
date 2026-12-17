@@ -5,6 +5,7 @@ import { homeFor, useAuth } from './auth';
 import type { AuthUser } from './api';
 import AppLayout from './components/AppLayout';
 import Login from './pages/Login';
+import Intro from './pages/Intro';
 import Register from './pages/Register';
 import PatientHome from './pages/patient/Home';
 import Book from './pages/patient/Book';
@@ -42,6 +43,8 @@ export default function App() {
   const { user } = useAuth();
   return (
     <Routes>
+      <Route path="/" element={<Intro />} />
+      <Route path="/gioi-thieu" element={<Intro />} />
       <Route path="/vnpay-mock" element={<MockGateway />} />
       <Route path="/thanh-toan/ket-qua" element={<PaymentResult />} />
       <Route path="/dang-nhap" element={user ? <Navigate to={homeFor(user)} replace /> : <Login />} />
@@ -76,7 +79,7 @@ export default function App() {
         <Route path="/quan-tri/nhat-ky" element={<Guard roles={['ADMIN']}><Audit /></Guard>} />
         <Route path="/quan-tri/email" element={<Guard roles={['ADMIN']}><Emails /></Guard>} />
       </Route>
-      <Route path="*" element={<Navigate to={user ? homeFor(user) : '/dang-nhap'} replace />} />
+      <Route path="*" element={<Navigate to={user ? homeFor(user) : '/gioi-thieu'} replace />} />
     </Routes>
   );
 }

@@ -100,7 +100,7 @@ export class DoctorController {
         .filter((it) => h.prescription!.createdAt.getTime() + it.days * 86400_000 > now)
         .map((it) => ({ name: it.medicine.name, activeIngredient: it.medicine.activeIngredient, until: new Date(h.prescription!.createdAt.getTime() + it.days * 86400_000) })),
     );
-    await this.audit.log(user, 'VIEW', 'MedicalRecord', id);
+    await this.audit.log(user, 'VIEW', 'MedicalRecord', id, undefined, { patient: `${visit.patient.code} · ${visit.patient.fullName}` });
     return { visit, history, currentMeds };
   }
 
@@ -240,7 +240,7 @@ export class DoctorController {
       await tx.visit.update({ where: { id }, data: { status: VisitStatus.AWAITING_PAYMENT, endedAt: new Date() } });
       return this.billing.createFinalInvoice(tx, id);
     });
-    await this.audit.log(user, 'FINISH', 'Visit', id);
+    await this.audit.log(user, 'FINISH', 'Visit', id, { status: v.status }, { status: VisitStatus.AWAITING_PAYMENT, invoice: invoice?.id });
     return { invoice, followUp };
   }
 
@@ -280,7 +280,7 @@ export class DoctorController {
     @Body() body: { resultValues?: string; conclusion: string; fileName?: string; fileBase64?: string },
   ) {
     const rooms = await this.labRooms(user);
-    const order = await this.prisma.labOrder.findUnique({ where: { id } });
+    const order = await this.prisma.labOrder.findUnique({ where: { id }, include: { service: true, visit: { include: { patient: true } } } });
     if (!order || !rooms.includes(order.roomId!)) throw new NotFoundException('Không tìm thấy phiếu chỉ định ở phòng của bạn');
     if (order.status !== LabStatus.PAID) throw new BadRequestException('Phiếu chưa thu tiền hoặc đã có kết quả');
     if (!body.conclusion?.trim()) throw new BadRequestException('Nhập kết luận');
@@ -309,7 +309,12 @@ export class DoctorController {
         });
       }
     });
-    await this.audit.log(user, 'LAB_RESULT', 'LabOrder', id);
+    await this.audit.log(user, 'LAB_RESULT', 'LabOrder', id, { status: LabStatus.PAID }, {
+      status: LabStatus.DONE,
+      service: order.service.name,
+      patient: `${order.visit.patient.code} · ${order.visit.patient.fullName}`,
+      conclusion: body.conclusion,
+    });
     return { ok: true };
   }
 }

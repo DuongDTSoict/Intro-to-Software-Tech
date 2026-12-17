@@ -7,7 +7,7 @@ import { APPT_STATUS, StatusTag } from '../../labels';
 import { fmtDate } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 
-/** BN4 Hủy lịch khám (trước giờ khám ít nhất 2 giờ). */
+/** BN4 Hủy lịch khám (trước giờ khám ít nhất 1 tiếng). */
 export default function MyAppointments() {
   const { message } = App.useApp();
   const [rows, setRows] = useState<any[]>();
@@ -50,12 +50,12 @@ export default function MyAppointments() {
             render: (_, a) => {
               if (a.status !== 'BOOKED') return null;
               const hoursLeft = dayjs(`${a.date.slice(0, 10)} ${a.slot}`).diff(dayjs(), 'minute') / 60;
-              return hoursLeft >= 2 ? (
+              return hoursLeft >= 1 ? (
                 <Button danger size="small" onClick={() => setCancelling(a)}>
                   Hủy lịch
                 </Button>
               ) : (
-                <span className="muted" style={{ fontSize: 12 }}>Còn dưới 2 giờ: liên hệ lễ tân để hủy</span>
+                <span className="muted" style={{ fontSize: 12 }}>Còn dưới 1 tiếng: liên hệ lễ tân để hủy</span>
               );
             },
           },

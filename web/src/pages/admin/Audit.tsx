@@ -1,10 +1,49 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Select, Space, Table, Tag, Typography } from 'antd';
+import { Button, Select, Table, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import { get } from '../../api';
 import { fmtDateTime } from '../../format';
 import { ROLE } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
+
+const FIELD: Record<string, string> = {
+  patient: 'Bệnh nhân', email: 'Email', role: 'Vai trò', browser: 'Trình duyệt', status: 'Trạng thái', service: 'Dịch vụ',
+  conclusion: 'Kết luận', reason: 'Lý do', amount: 'Số tiền', total: 'Tổng tiền', room: 'Phòng', roomId: 'Phòng (mã)',
+  queueNo: 'Số thứ tự', priority: 'Ưu tiên', invoice: 'Hóa đơn', quantity: 'Số lượng', staff: 'Nhân viên', active: 'Đang hoạt động',
+  txnRef: 'Mã giao dịch', file: 'Tệp', date: 'Ngày', slot: 'Giờ', minStock: 'Tồn tối thiểu', price: 'Giá',
+};
+
+const parse = (s?: string | null): Record<string, unknown> | null => {
+  if (!s) return null;
+  try {
+    const v = JSON.parse(s);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : { 'Giá trị': v };
+  } catch {
+    return { 'Giá trị': s };
+  }
+};
+const show = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : v === true ? 'Có' : v === false ? 'Không' : String(v));
+
+/** Chi tiết một dòng nhật ký: bảng trường | trước | sau, đọc được thay vì JSON thô. */
+function Detail({ oldValue, newValue }: { oldValue?: string | null; newValue?: string | null }) {
+  const a = parse(oldValue), b = parse(newValue);
+  const keys = [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])];
+  const both = !!a && !!b;
+  return (
+    <Table
+      size="small"
+      pagination={false}
+      rowKey="k"
+      style={{ maxWidth: 900 }}
+      dataSource={keys.map((k) => { const fix = (v: unknown) => (k === 'role' && typeof v === 'string' ? ROLE[v] ?? v : v); return { k, before: fix(a?.[k]), after: fix(b?.[k]) }; })}
+      columns={[
+        { title: 'Thông tin', dataIndex: 'k', width: 160, render: (k: string) => FIELD[k] ?? k },
+        ...(a ? [{ title: both ? 'Trước' : 'Giá trị', dataIndex: 'before', render: show }] : []),
+        ...(b ? [{ title: both ? 'Sau' : 'Giá trị', dataIndex: 'after', render: (v: unknown) => <Typography.Text style={{ wordBreak: 'break-word' }}>{show(v)}</Typography.Text> }] : []),
+      ]}
+    />
+  );
+}
 
 const ACTION: Record<string, [string, string]> = {
   VIEW: ['Xem', 'blue'],
@@ -94,12 +133,7 @@ export default function Audit() {
         pagination={{ pageSize: 25 }}
         expandable={{
           rowExpandable: (r) => !!(r.oldValue || r.newValue),
-          expandedRowRender: (r) => (
-            <Space direction="vertical" style={{ width: '100%' }}>
-              {r.oldValue && <Typography.Text code style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>Trước: {r.oldValue}</Typography.Text>}
-              {r.newValue && <Typography.Text code style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>Sau: {r.newValue}</Typography.Text>}
-            </Space>
-          ),
+          expandedRowRender: (r) => <Detail oldValue={r.oldValue} newValue={r.newValue} />,
         }}
         columns={[
           { title: 'Thời điểm', render: (_, r) => fmtDateTime(r.createdAt), width: 150 },

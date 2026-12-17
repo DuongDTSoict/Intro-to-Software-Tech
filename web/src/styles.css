@@ -10,20 +10,28 @@ body,
   align-items: center;
   gap: 10px;
   color: #fff;
-  font-weight: 600;
-  font-size: 16px;
-  padding: 18px 20px;
+  padding: 16px 18px;
   white-space: nowrap;
+  text-decoration: none;
 }
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: #14b8a6;
-  display: grid;
-  place-items: center;
+.brand:hover { color: #fff; opacity: 0.92; }
+.brand-logo {
   flex: none;
+  object-fit: contain;
+  filter: drop-shadow(0 0 6px rgba(94, 234, 212, 0.25));
 }
+.brand:not(.brand-light) .brand-logo {
+  background: #fff;
+  border-radius: 50%;
+  padding: 3px;
+  box-sizing: border-box;
+  filter: none;
+}
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-tag { font-size: 11px; font-weight: 500; letter-spacing: 0.4px; text-transform: uppercase; opacity: 0.8; }
+.brand-name { font-size: 19px; font-weight: 700; letter-spacing: 0.3px; }
+.brand-light, .brand-light:hover { color: #0f3f3b; }
+.brand-light .brand-tag { color: #0f766e; opacity: 1; }
 
 .page-header {
   display: flex;

@@ -79,7 +79,7 @@ Hôm demo, chạy `npm run demo:today` (trong `server/`) để có lịch hẹn 
 
 | Phân hệ | Mã chức năng |
 |---|---|
-| Bệnh nhân | BN1 đăng ký có mã xác thực email (OTP 6 số, hết hạn 10 phút, tối đa 5 lần nhập sai) và ô đồng ý xử lý dữ liệu sức khỏe, BN2 hồ sơ + người thân, BN3 đặt lịch, BN4 hủy lịch (trước giờ khám 2 giờ), BN5 theo dõi số thứ tự, BN6 lịch sử + in đơn thuốc PDF |
+| Bệnh nhân | BN1 đăng ký có mã xác thực email (OTP 6 số, hết hạn 10 phút, tối đa 5 lần nhập sai) và ô đồng ý xử lý dữ liệu sức khỏe, BN2 hồ sơ + người thân, BN3 đặt lịch, BN4 hủy lịch (trước giờ khám 1 tiếng), BN5 theo dõi số thứ tự, BN6 lịch sử + in đơn thuốc PDF |
 | Lễ tân | LT1 tra cứu, lập hồ sơ; LT2 lịch hẹn (đặt hộ, đổi giờ, hủy, danh sách cần đổi khi bác sĩ nghỉ); LT3 tiếp nhận; LT4 gợi ý phòng ít người chờ; LT5 hóa đơn tự lập; LT6 thu tiền mặt hoặc VNPAY, in hóa đơn |
 | Bác sĩ | BS1 hàng đợi theo thứ tự ưu tiên; BS2 bệnh sử, thuốc đang dùng; BS3 bệnh án ICD-10; BS4 chỉ định cận lâm sàng; BS5 nhập kết quả, đính kèm ảnh hoặc PDF; BS6 kê đơn có cảnh báo; BS7 hẹn tái khám |
 | Dược sĩ | DS1 đơn chờ phát kèm dị ứng; DS2 phát thuốc theo lô có hạn dùng gần nhất trước; DS3 nhập kho theo lô; DS4 kiểm kê, hủy lô hết hạn, cảnh báo |

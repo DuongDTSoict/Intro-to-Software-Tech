@@ -36,7 +36,7 @@ export class ReceptionController {
   async patient(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     const p = await this.prisma.patient.findUnique({ where: { id } });
     if (!p) throw new NotFoundException();
-    await this.audit.log(user, 'VIEW', 'Patient', id);
+    await this.audit.log(user, 'VIEW', 'Patient', id, undefined, { patient: `${p.code} · ${p.fullName}` });
     return p;
   }
 
@@ -148,7 +148,7 @@ export class ReceptionController {
         include: { patient: true, room: true, doctor: true },
       });
     });
-    await this.audit.log(user, 'CHECK_IN', 'Visit', visit.id);
+    await this.audit.log(user, 'CHECK_IN', 'Visit', visit.id, undefined, { patient: `${visit.patient.code} · ${visit.patient.fullName}`, room: visit.room.code, queueNo: visit.queueNo, priority: visit.priority });
     return { ...visit, late };
   }
 
@@ -167,7 +167,7 @@ export class ReceptionController {
       data: { date: dateOnly(todayStr()), patientId, doctorId, roomId, priority: body.emergency ? Priority.EMERGENCY : Priority.WALK_IN, queueNo: await this.queue.nextQueueNo(roomId) },
       include: { patient: true, room: true, doctor: true },
     });
-    await this.audit.log(user, 'CHECK_IN', 'Visit', visit.id);
+    await this.audit.log(user, 'CHECK_IN', 'Visit', visit.id, undefined, { patient: `${visit.patient.code} · ${visit.patient.fullName}`, room: visit.room.code, queueNo: visit.queueNo, priority: visit.priority });
     return visit;
   }
 
@@ -198,7 +198,7 @@ export class ReceptionController {
     const v = await this.prisma.visit.findUniqueOrThrow({ where: { id } });
     if (v.status !== VisitStatus.WAITING) throw new BadRequestException('Chỉ hủy được khi bệnh nhân chưa được khám');
     await this.prisma.visit.update({ where: { id }, data: { status: VisitStatus.CANCELLED } });
-    await this.audit.log(user, 'CANCEL', 'Visit', id);
+    await this.audit.log(user, 'CANCEL', 'Visit', id, { status: v.status }, { status: VisitStatus.CANCELLED });
     return { ok: true };
   }
 

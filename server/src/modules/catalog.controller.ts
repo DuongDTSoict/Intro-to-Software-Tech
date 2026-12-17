@@ -2,6 +2,7 @@ import { Controller, Get, Param, ParseIntPipe, Query } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { AppointmentService } from './appointment.service';
 import { dateOnly, todayStr } from '../common/util';
+import { Public } from '../common/auth';
 
 /** Danh mục dùng chung cho mọi vai trò đã đăng nhập: chuyên khoa, bác sĩ, khung giờ trống, bảng giá. */
 @Controller('catalog')
@@ -10,6 +11,22 @@ export class CatalogController {
     private readonly prisma: PrismaService,
     private readonly appts: AppointmentService,
   ) {}
+
+  /** Trang giới thiệu (không cần đăng nhập): đội ngũ bác sĩ, chuyên khoa và bảng giá dịch vụ. */
+  @Public()
+  @Get('public')
+  async publicInfo() {
+    const [doctors, specialties, services] = await Promise.all([
+      this.prisma.staff.findMany({
+        where: { active: true, doctorType: { not: null }, account: { role: 'DOCTOR', status: 'ACTIVE' } },
+        select: { id: true, fullName: true, title: true, doctorType: true, specialty: { select: { name: true, description: true } } },
+        orderBy: [{ doctorType: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.specialty.findMany({ select: { id: true, name: true, description: true, isClinical: true }, orderBy: { id: 'asc' } }),
+      this.prisma.service.findMany({ where: { active: true }, select: { id: true, name: true, type: true, price: true }, orderBy: [{ type: 'asc' }, { price: 'asc' }] }),
+    ]);
+    return { doctors, specialties, services };
+  }
 
   @Get('specialties')
   specialties(@Query('clinical') clinical?: string) {

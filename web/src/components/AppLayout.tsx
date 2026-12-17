@@ -25,7 +25,7 @@ import {
 import { useAuth } from '../auth';
 import { ROLE } from '../labels';
 import type { AuthUser } from '../api';
-import { CLINIC_NAME } from '../clinic';
+import Brand from './Brand';
 
 interface Item {
   to: string;
@@ -102,14 +102,7 @@ export default function AppLayout() {
         trigger={null}
         style={mobile ? { position: 'fixed', zIndex: 20, height: '100vh' } : { position: 'sticky', top: 0, height: '100vh' }}
       >
-        <div className="brand">
-          <span className="brand-mark">
-            <svg width="16" height="16" viewBox="0 0 32 32">
-              <path d="M12 4h8v8h8v8h-8v8h-8v-8H4v-8h8z" fill="white" />
-            </svg>
-          </span>
-          {CLINIC_NAME}
-        </div>
+        <Brand onClick={() => mobile && setCollapsed(true)} />
         <Menu
           theme="dark"
           mode="inline"
@@ -131,7 +124,7 @@ export default function AppLayout() {
                   ? { key: 'profile', icon: <IdcardOutlined />, label: 'Hồ sơ', onClick: () => nav('/benh-nhan/ho-so') }
                   : { key: 'role', label: ROLE[user.role] + (user.doctorType === 'LAB' ? ' cận lâm sàng' : ''), disabled: true },
                 { type: 'divider' },
-                { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', onClick: () => { logout(); nav('/dang-nhap'); } },
+                { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', onClick: () => { logout(); nav('/gioi-thieu'); } },
               ],
             }}
           >
