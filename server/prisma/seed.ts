@@ -19,9 +19,9 @@ if (fs.existsSync(envFile)) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { encryptText } = require('../src/common/crypto');
+const { encryptText, decryptText } = require('../src/common/crypto');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { shiftDataTo, takeSnapshot } = require('../src/common/demo-dates');
+const { shiftDataTo, takeSnapshot, snapshotState } = require('../src/common/demo-dates');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { todayStr } = require('../src/common/util');
 
@@ -88,9 +88,31 @@ async function importDemo() {
   }
 }
 
+/**
+ * Số định danh được mã hóa bằng DATA_KEY. Nếu .env bị tạo lại (khóa mới) sau khi đã nạp dữ liệu, số cũ không giải mã được nữa:
+ * mã hóa lại từ bộ dữ liệu demo bằng khóa hiện tại, rồi chụp lại bản demo để lần khôi phục sau không mang lỗi cũ về.
+ */
+async function repairNationalIds() {
+  const enc = await prisma.patient.findMany({ where: { nationalId: { startsWith: 'enc:v1:' } }, select: { id: true, nationalId: true } });
+  const broken = enc.filter((p) => decryptText(p.nationalId) === '[không giải mã được]');
+  if (!broken.length || !fs.existsSync(DATA_FILE)) return;
+  const dump = JSON.parse(zlib.gunzipSync(fs.readFileSync(DATA_FILE)).toString('utf8'));
+  const plain = new Map<number, string>((dump.tables.Patient as { id: number; nationalId: string | null }[]).filter((p) => p.nationalId).map((p) => [p.id, p.nationalId!]));
+  let fixed = 0;
+  for (const p of broken) {
+    const v = plain.get(p.id);
+    await prisma.patient.update({ where: { id: p.id }, data: { nationalId: v ? encryptText(v) : null } });
+    if (v) fixed++;
+  }
+  console.log(`DATA_KEY trong .env khác khóa lúc nạp dữ liệu: đã mã hóa lại ${fixed} số định danh bằng khóa hiện tại` +
+    (broken.length > fixed ? `, ${broken.length - fixed} hồ sơ tạo sau không khôi phục được nên đã để trống.` : '.'));
+  if (snapshotState()) await takeSnapshot(prisma).catch(() => undefined);
+}
+
 async function main() {
   await constraints();
   if (await prisma.account.count()) {
+    await repairNationalIds();
     console.log('Đã có dữ liệu, bỏ qua. Dùng "npm run db:reset" để xóa sạch và nạp lại dữ liệu demo.');
     return;
   }

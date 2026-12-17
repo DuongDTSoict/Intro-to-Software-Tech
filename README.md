@@ -48,6 +48,8 @@ Dữ liệu nằm trong `server/prisma/demo-data.json.gz` và được nạp khi
 | `npm run demo:export` | Xuất dữ liệu hiện tại ra `prisma/demo-data.json.gz` để đưa lên git (tự thay email thật, đặt mật khẩu về 123456) |
 | `npm run db:reset` | Xóa sạch cơ sở dữ liệu rồi nạp lại dữ liệu demo |
 
+Số định danh (CCCD) được mã hóa bằng `DATA_KEY` trong `server/.env`. Nếu `.env` bị tạo lại hoặc chép từ máy khác sau khi đã nạp dữ liệu, CCCD sẽ hiện "[không giải mã được]": chỉ cần chạy lại `start.bat` (hoặc `npm run db:seed`), hệ thống tự mã hóa lại bằng khóa hiện tại.
+
 Nếu khi nạp có báo "Không chụp được bản demo", là do dịch vụ SQL Server không có quyền ghi vào thư mục `clinic/backup`. Dữ liệu vẫn dùng bình thường; cấp quyền ghi cho thư mục đó rồi chạy `npm run demo:snapshot`.
 
 ## Chạy khi phát triển
