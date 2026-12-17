@@ -15,6 +15,9 @@ export async function nextPatientCode(prisma: PrismaService): Promise<string> {
   return `BN${String((last?.id ?? 0) + 1).padStart(6, '0')}`;
 }
 
+/** Mã của lần chạy máy chủ hiện tại: đổi mỗi lần khởi động, giao diện so mã này để bỏ phiên đăng nhập của lần chạy trước. */
+const BOOT_ID = crypto.randomUUID();
+
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -26,6 +29,12 @@ export class AuthController {
 
   private otpHash(email: string, code: string) {
     return crypto.createHmac('sha256', process.env.JWT_SECRET ?? 'otp').update(`${email}:${code}`).digest('hex');
+  }
+
+  @Public()
+  @Get('boot')
+  boot() {
+    return { bootId: BOOT_ID };
   }
 
   /** BN1: gửi mã xác thực một lần (6 số, hết hạn sau 10 phút) tới email đăng ký. */

@@ -9,7 +9,12 @@ export interface AuthUser {
   name: string;
 }
 
+/**
+ * Phiên đăng nhập lưu trong sessionStorage: chỉ sống trong tab đang mở. Đóng tab, đóng trình duyệt
+ * hoặc chạy lại start.bat (mở tab mới) thì về trang giới thiệu, chưa đăng nhập.
+ */
 const KEY = 'clinic.session';
+localStorage.removeItem(KEY); // bỏ phiên kiểu cũ (lưu vĩnh viễn) còn sót trong trình duyệt
 
 export interface Session {
   user: AuthUser;
@@ -20,14 +25,14 @@ export interface Session {
 export const session = {
   get(): Session | null {
     try {
-      return JSON.parse(localStorage.getItem(KEY) ?? 'null');
+      return JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
     } catch {
       return null;
     }
   },
   set(s: Session | null) {
-    if (s) localStorage.setItem(KEY, JSON.stringify(s));
-    else localStorage.removeItem(KEY);
+    if (s) sessionStorage.setItem(KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(KEY);
     window.dispatchEvent(new Event('clinic-session'));
   },
 };

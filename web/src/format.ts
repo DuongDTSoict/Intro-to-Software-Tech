@@ -23,3 +23,10 @@ export function useInterval(fn: () => void, ms: number) {
     return () => window.clearInterval(id);
   }, [ms]);
 }
+
+/** Số lượng đơn vị bán cho một dòng đơn thuốc (giống máy chủ). Thuốc đa liều quy tổng số liều ra lọ, chai. */
+export function rxQuantity(dosePerTime: number, timesPerDay: number, days: number, dosesPerUnit?: number | null): number {
+  const total = (dosePerTime || 0) * (timesPerDay || 0) * (days || 0);
+  const per = dosesPerUnit && dosesPerUnit > 0 ? dosesPerUnit : 1;
+  return Math.max(1, Math.ceil(total / per - 1e-9));
+}

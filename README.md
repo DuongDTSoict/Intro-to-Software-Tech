@@ -27,7 +27,7 @@ Sau đó chạy:
 clinic\start.bat
 ```
 
-Lần đầu, script tự làm hết: cài thư viện, tạo `server/.env` (kèm khóa mã hóa ngẫu nhiên), tạo cơ sở dữ liệu `PhongKham`, **nạp đầy đủ dữ liệu demo**, build rồi mở http://localhost:3000. Những lần sau chỉ cần chạy lại `start.bat`.
+Lần đầu, script tự làm hết: cài thư viện, tạo `server/.env` (kèm khóa mã hóa ngẫu nhiên), tạo cơ sở dữ liệu `PhongKham`, **nạp đầy đủ dữ liệu demo**, build rồi mở trang đăng nhập http://localhost:3000/dang-nhap (mỗi lần chạy lại đều phải đăng nhập lại). Những lần sau chỉ cần chạy lại `start.bat`.
 
 Dùng SQL Server khác (tài khoản `sa`, máy khác...) thì sửa `DATABASE_URL` trong `server/.env` trước khi chạy.
 

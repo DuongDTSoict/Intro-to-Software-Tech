@@ -45,3 +45,14 @@ export function toInt(v: unknown, name: string): number {
   if (!Number.isInteger(n)) throw new BadRequestException(`${name} không hợp lệ`);
   return n;
 }
+
+/**
+ * Số lượng đơn vị bán cần cho một dòng đơn thuốc.
+ * Thuốc một liều/đơn vị (viên, gói, ống): liều × lần/ngày × số ngày.
+ * Thuốc đa liều (lọ xịt, chai siro, lọ nhỏ): tổng số liều chia cho số liều trong một đơn vị bán, làm tròn lên.
+ */
+export function rxQuantity(dosePerTime: number, timesPerDay: number, days: number, dosesPerUnit?: number | null): number {
+  const total = dosePerTime * timesPerDay * days;
+  const per = dosesPerUnit && dosesPerUnit > 0 ? dosesPerUnit : 1;
+  return Math.max(1, Math.ceil(total / per - 1e-9));
+}

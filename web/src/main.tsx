@@ -5,13 +5,32 @@ import { App as AntApp, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
+import axios from 'axios';
 import { AuthProvider } from './auth';
+import { session } from './api';
 import App from './App';
 import './styles.css';
 
 dayjs.locale('vi');
 
-createRoot(document.getElementById('root')!).render(
+/**
+ * Mỗi lần chạy lại máy chủ (start.bat) thì phải đăng nhập lại: máy chủ trả về mã lần chạy,
+ * khác mã đã lưu thì xóa phiên cũ trước khi hiện giao diện. Không gọi được máy chủ thì giữ nguyên.
+ */
+const BOOT_KEY = 'clinic.bootId';
+async function checkBoot() {
+  try {
+    const { data } = await axios.get<{ bootId: string }>('/api/auth/boot', { timeout: 3000 });
+    if (localStorage.getItem(BOOT_KEY) !== data.bootId) {
+      session.set(null);
+      localStorage.setItem(BOOT_KEY, data.bootId);
+    }
+  } catch {
+    /* bỏ qua */
+  }
+}
+
+checkBoot().then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ConfigProvider
       locale={viVN}
@@ -41,4 +60,4 @@ createRoot(document.getElementById('root')!).render(
       </AntApp>
     </ConfigProvider>
   </StrictMode>,
-);
+));

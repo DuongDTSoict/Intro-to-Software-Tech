@@ -40,6 +40,27 @@ async function constraints() {
   `);
 }
 
+/**
+ * Thuốc đa liều trong bộ dữ liệu demo: bác sĩ kê theo nhát xịt / ml / giọt, số lượng bán quy ra lọ, chai.
+ * Chỉ điền một lần khi cột còn trống hết (cơ sở dữ liệu cũ vừa thêm cột), để không ghi đè chỉnh sửa của quản trị.
+ */
+const MULTI_DOSE: Record<string, [doseUnit: string, dosesPerUnit: number]> = {
+  'Xịt mũi Mometason': ['nhát xịt', 120],
+  'Siro ho Prospan': ['ml', 100],
+  'Thuốc nhỏ tai Otipax': ['giọt', 300],
+  'Nước muối sinh lý': ['ml', 10],
+};
+
+async function fillMultiDose(): Promise<number> {
+  if (await prisma.medicine.count({ where: { doseUnit: { not: null } } })) return 0;
+  let n = 0;
+  for (const [name, [doseUnit, dosesPerUnit]] of Object.entries(MULTI_DOSE)) {
+    n += (await prisma.medicine.updateMany({ where: { name }, data: { doseUnit, dosesPerUnit } })).count;
+  }
+  if (n) console.log(`Đã điền đơn vị liều cho ${n} thuốc đa liều (lọ xịt, siro, thuốc nhỏ).`);
+  return n;
+}
+
 async function importDemo() {
   const dump = JSON.parse(zlib.gunzipSync(fs.readFileSync(DATA_FILE)).toString('utf8')) as {
     dataDate: string;
@@ -75,6 +96,8 @@ async function importDemo() {
     },
     { timeout: 15 * 60_000, maxWait: 60_000 },
   );
+
+  await fillMultiDose();
 
   const today = todayStr();
   const r = await shiftDataTo(prisma, today);
@@ -113,6 +136,8 @@ async function main() {
   await constraints();
   if (await prisma.account.count()) {
     await repairNationalIds();
+    // Bản chụp demo cũ chưa có cột mới: chụp lại để lần khôi phục hằng ngày không làm mất cột.
+    if ((await fillMultiDose()) && snapshotState()) await takeSnapshot(prisma).catch(() => undefined);
     console.log('Đã có dữ liệu, bỏ qua. Dùng "npm run db:reset" để xóa sạch và nạp lại dữ liệu demo.');
     return;
   }

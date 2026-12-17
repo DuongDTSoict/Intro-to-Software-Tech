@@ -254,6 +254,10 @@ model Medicine {
   activeIngredient String
   strength         String?
   unit             String
+  // Thuốc đa liều (lọ xịt, chai siro, lọ nhỏ): bác sĩ kê liều theo doseUnit, số lượng bán = ceil(tổng liều / dosesPerUnit).
+  // Để trống cả hai khi mỗi liều là một đơn vị bán (viên, gói, ống).
+  doseUnit         String? // ví dụ "nhát xịt", "ml", "giọt"
+  dosesPerUnit     Float? // số liều trong một đơn vị bán, ví dụ lọ xịt 120 nhát, chai 100 ml
   price            Int
   minStock         Int     @default(0)
   reserved         Int     @default(0) // Ä‘Ã£ thu tiá»n, chá» phÃ¡t

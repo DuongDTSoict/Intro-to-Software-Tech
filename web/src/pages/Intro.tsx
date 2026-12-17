@@ -134,7 +134,7 @@ const initials = (name: string) =>
     .join('');
 
 export default function Intro() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const nav = useNavigate();
   const mobile = !Grid.useBreakpoint().md;
   const [info, setInfo] = useState<Info>();
@@ -154,10 +154,15 @@ export default function Intro() {
   const lab = info?.doctors.filter((d) => d.doctorType !== 'EXAM') ?? [];
   const groups = ['EXAM', 'LAB', 'IMAGING'].map((t) => [t, info?.services.filter((s) => s.type === t) ?? []] as const).filter(([, l]) => l.length);
 
+  // Mở web là chưa đăng nhập (phiên chỉ sống trong tab), nên góc phải là Đăng nhập / Đăng ký.
+  // Chỉ khi đã đăng nhập trong tab này rồi quay lại trang giới thiệu mới hiện nút về trang làm việc.
   const authButtons = user ? (
-    <Button type="primary" onClick={() => nav(homeFor(user))}>
-      Vào trang của tôi <ArrowRightOutlined />
-    </Button>
+    <>
+      <Button onClick={() => logout()}>Đăng xuất</Button>
+      <Button type="primary" onClick={() => nav(homeFor(user))} title={user.name}>
+        Vào trang của tôi <ArrowRightOutlined />
+      </Button>
+    </>
   ) : (
     <>
       <Button onClick={() => nav('/dang-nhap')}>Đăng nhập</Button>

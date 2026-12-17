@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App, Alert, Modal, Result, Spin, Statistic, Button, Card, Checkbox, Col, Descriptions, Empty, InputNumber, List, Popconfirm, Row, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { App, Alert, Modal, Result, Spin, Statistic, Button, Card, Checkbox, Col, Descriptions, Empty, List, Popconfirm, Row, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { DollarOutlined, ExportOutlined, PrinterOutlined, QrcodeOutlined, ReloadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
 import { fmtDateTime, money, today, useInterval } from '../../format';
 import { INVOICE_TYPE } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
+import MoneyInput from '../../components/MoneyInput';
 import { InvoiceDoc, PrintModal } from '../../components/Prints';
 import { useLive } from '../../live';
 
@@ -155,7 +156,7 @@ export default function Billing() {
                             <Table.Summary.Row>
                               <Table.Summary.Cell index={0} colSpan={3} align="right">Giảm giá</Table.Summary.Cell>
                               <Table.Summary.Cell index={1} align="right">
-                                <InputNumber key={selected.id} size="small" min={0} max={selected.total} step={10000} defaultValue={selected.discount} onBlur={(e) => { const v = Number(e.target.value.replace(/\D/g, '')) || 0; if (v !== selected.discount) setDiscount(v); }} formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} style={{ width: 120 }} />
+                                <MoneyInput key={selected.id} size="small" max={selected.total} step={10000} defaultValue={selected.discount} onBlur={(e) => { const v = Math.min(selected.total, Number(e.target.value.replace(/\D/g, '')) || 0); if (v !== selected.discount) setDiscount(v); }} style={{ width: 140 }} />
                               </Table.Summary.Cell>
                             </Table.Summary.Row>
                             <Table.Summary.Row>

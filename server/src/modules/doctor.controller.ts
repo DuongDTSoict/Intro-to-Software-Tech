@@ -5,7 +5,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { CHRONIC_ICD_PREFIXES, LabStatus, Priority, Role, Rules, VisitStatus } from '../common/constants';
-import { dateOnly, todayStr } from '../common/util';
+import { dateOnly, rxQuantity, todayStr } from '../common/util';
 import { QueueService } from './queue.service';
 import { BillingService } from './billing.service';
 import { AppointmentService } from './appointment.service';
@@ -189,7 +189,7 @@ export class DoctorController {
       }
 
       // Quy tắc kê đơn 3: vượt tồn kho thì phần thiếu là mua ngoài.
-      const quantity = Math.ceil(dose * times * days);
+      const quantity = rxQuantity(dose, times, days, med.dosesPerUnit);
       const available = Math.max(0, med.lots.reduce((s, l) => s + l.quantity, 0) - med.reserved);
       const clinicQuantity = Math.min(quantity, available);
       return {
@@ -200,7 +200,7 @@ export class DoctorController {
         quantity,
         clinicQuantity,
         outsideQuantity: quantity - clinicQuantity,
-        usage: it.usage || `Ngày ${times} lần, mỗi lần ${dose} ${med.unit}`,
+        usage: it.usage || `Ngày ${times} lần, mỗi lần ${dose} ${med.doseUnit || med.unit}`,
         overrideReason: msgs.length ? it.overrideReason?.trim() || null : null,
       };
     });
