@@ -1,8 +1,6 @@
-# Hệ thống quản lý phòng khám
+# Phòng khám Tai Mũi Họng Việt Tâm
 
-Ứng dụng web cho phòng khám ngoại trú, làm theo tài liệu "Hệ thống quản lý phòng khám". Hệ thống phục vụ trọn một lượt khám: đặt lịch, tiếp nhận, khám, cận lâm sàng, kê đơn, thu tiền và phát thuốc. Có 5 vai trò: bệnh nhân, lễ tân, bác sĩ (khám và cận lâm sàng), dược sĩ, quản trị viên.
-
-Phiên bản ASP.NET Web Forms cũ vẫn nằm ở thư mục `Code/` của repo, chỉ dùng để tham khảo nghiệp vụ.
+Ứng dụng web cho phòng khám chuyên khoa Tai Mũi Họng, làm theo tài liệu "Hệ thống quản lý phòng khám". Hệ thống phục vụ trọn một lượt khám: đặt lịch, tiếp nhận, khám, cận lâm sàng (xét nghiệm, đo thính lực, nội soi, X-quang xoang), kê đơn, thu tiền và phát thuốc. Có trang giới thiệu công khai (đội ngũ bác sĩ, bệnh thường gặp, bảng giá) và 5 vai trò: bệnh nhân, lễ tân, bác sĩ (khám và cận lâm sàng), dược sĩ, quản trị viên.
 
 ## Công nghệ
 
@@ -10,22 +8,47 @@ Phiên bản ASP.NET Web Forms cũ vẫn nằm ở thư mục `Code/` của repo
 |---|---|
 | Giao diện | React 19, Vite, Ant Design 6 (TypeScript) |
 | Máy chủ | NestJS 11, REST API, Swagger tại `/api/docs` |
-| Cơ sở dữ liệu | SQL Server qua Prisma 6 (đổi sang PostgreSQL: sửa `provider` trong `server/prisma/schema.prisma` và `DATABASE_URL`) |
+| Cơ sở dữ liệu | SQL Server qua Prisma 6 |
 | Đăng nhập | JWT 30 phút cho nhân viên, 2 giờ cho bệnh nhân, kèm refresh token |
 | Cập nhật tức thời | Socket.IO (máy chủ báo "khu vực vừa đổi", giao diện tự tải lại) |
 | Thanh toán | VNPAY sandbox (HMAC-SHA512, IPN), có cổng giả lập khi chưa có mã TmnCode |
 | Email | Nodemailer qua SMTP; chưa cấu hình thì thư được lưu ở trang "Email hệ thống" |
 | Báo cáo | ExcelJS, xuất `.xlsx` |
 
-## Chạy nhanh
+## Chạy trên máy mới
 
-Cần có Node.js 20 trở lên, và SQL Server đã bật TCP/IP ở cổng 1433.
+Cần có:
+1. **Node.js 20** trở lên.
+2. **SQL Server** (bản Express là đủ), đăng nhập bằng Windows. Bật TCP/IP ở cổng 1433: mở *SQL Server Configuration Manager* → *SQL Server Network Configuration* → *Protocols for SQLEXPRESS* → bật **TCP/IP** → trong *IP Addresses*, mục *IPAll* đặt **TCP Port = 1433** → khởi động lại dịch vụ SQL Server.
+
+Sau đó chạy:
 
 ```bat
 clinic\start.bat
 ```
 
-Script sẽ build giao diện, tạo bảng, nạp dữ liệu mẫu rồi mở http://localhost:3000.
+Lần đầu, script tự làm hết: cài thư viện, tạo `server/.env` (kèm khóa mã hóa ngẫu nhiên), tạo cơ sở dữ liệu `PhongKham`, **nạp đầy đủ dữ liệu demo**, build rồi mở http://localhost:3000. Những lần sau chỉ cần chạy lại `start.bat`.
+
+Dùng SQL Server khác (tài khoản `sa`, máy khác...) thì sửa `DATABASE_URL` trong `server/.env` trước khi chạy.
+
+## Dữ liệu demo
+
+Dữ liệu nằm trong `server/prisma/demo-data.json.gz` và được nạp khi cơ sở dữ liệu còn trống. Khi nạp, mọi ngày tháng được dời để "hôm nay" là ngày chạy máy, nên mở ra là thấy ngay hàng đợi, lịch hẹn, kết quả xét nghiệm của hôm nay:
+- 7 bác sĩ (5 khám, 1 xét nghiệm - thăm dò chức năng, 1 nội soi - chẩn đoán hình ảnh), lịch làm việc thứ 2 đến thứ 7.
+- 136 hồ sơ bệnh nhân (89 có tài khoản), khoảng 470 lượt khám trong 5 tuần với bệnh án ICD-10 Tai Mũi Họng, cận lâm sàng có kết quả, đơn thuốc, hóa đơn (tiền mặt, VNPAY, đã hoàn tiền).
+- Hôm nay: người đang chờ, đang khám, chờ kết quả, chờ thanh toán, chờ phát thuốc ở mọi phòng.
+- Lịch hẹn 2 tuần tới, 21 loại thuốc theo lô (có thuốc sắp hết, lô sắp hết hạn), nhật ký thao tác, email đã gửi.
+
+**Dữ liệu cố định để demo.** Đến hết ngày `DEMO_ROLL_UNTIL` trong `server/.env` (mặc định 30/12/2026), mỗi ngày mới máy chủ tự khôi phục đúng bộ dữ liệu này và dời ngày lên hôm nay. Thao tác thử trong ngày sẽ được xóa vào ngày hôm sau.
+
+| Lệnh (trong `server/`) | Tác dụng |
+|---|---|
+| `npm run demo:reset` | Khôi phục dữ liệu demo ngay, không cần đợi sang ngày |
+| `npm run demo:snapshot` | Lưu dữ liệu hiện tại làm bản demo mới (bản lưu ở `backup/`, không đưa lên git) |
+| `npm run demo:export` | Xuất dữ liệu hiện tại ra `prisma/demo-data.json.gz` để đưa lên git (tự thay email thật, đặt mật khẩu về 123456) |
+| `npm run db:reset` | Xóa sạch cơ sở dữ liệu rồi nạp lại dữ liệu demo |
+
+Nếu khi nạp có báo "Không chụp được bản demo", là do dịch vụ SQL Server không có quyền ghi vào thư mục `clinic/backup`. Dữ liệu vẫn dùng bình thường; cấp quyền ghi cho thư mục đó rồi chạy `npm run demo:snapshot`.
 
 ## Chạy khi phát triển
 
@@ -34,7 +57,7 @@ cd clinic/server
 cp .env.example .env        # sửa DATABASE_URL nếu cần
 npm install
 npx prisma db push          # tạo bảng
-npm run db:seed             # dữ liệu mẫu + ràng buộc chống đặt trùng
+npm run db:seed             # nạp dữ liệu demo
 npm run dev                 # API ở http://localhost:3000/api
 
 cd ../web
@@ -42,27 +65,12 @@ npm install
 npm run dev                 # giao diện ở http://localhost:5173 (tự chuyển /api sang cổng 3000)
 ```
 
-Kiểm thử qua API, khi máy chủ đang chạy:
+Kiểm thử qua API, khi máy chủ đang chạy (hai script này tạo thêm dữ liệu thật mỗi lần chạy):
 
 ```bash
-node clinic/server/scripts/e2e-flow.mjs       # 27 kiểm tra: trọn luồng 9 bước, phân quyền, quy tắc đặt lịch, thu tiền, kho, nhật ký
-node clinic/server/scripts/e2e-features.mjs   # 24 kiểm tra: OTP, VNPAY (chữ ký sai, sửa số tiền, IPN gửi lại), Excel, email, mã hóa, Socket.IO
+node clinic/server/scripts/e2e-flow.mjs
+node clinic/server/scripts/e2e-features.mjs
 ```
-
-Hai script này tạo thêm dữ liệu thật (lượt khám, hóa đơn, tài khoản thử) mỗi lần chạy.
-
-## Dữ liệu mẫu
-
-`npm run db:seed` chỉ thêm vào, không xóa gì. Gồm:
-- 10 tài khoản nhân viên, 6 chuyên khoa, 7 phòng, 10 dịch vụ.
-- 11 thuốc theo lô. Có lô đã hết hạn, lô sắp hết hạn và thuốc dưới mức tồn tối thiểu, để thử cảnh báo kho.
-- Khoảng 35 bệnh nhân, số định danh được mã hóa.
-- 45 ngày lịch sử khám (khoảng 170 lượt): bệnh án, cận lâm sàng có kết quả, đơn thuốc đã phát theo lô, hóa đơn trả tiền mặt hoặc VNPAY.
-- Lịch hẹn cho 10 ngày tới, và một số lịch hẹn cũ đã hủy hoặc vắng mặt.
-
-Muốn tạo lại từ đầu thì tự chạy `npm run db:reset`. Lệnh này xóa sạch cơ sở dữ liệu.
-
-Hôm demo, chạy `npm run demo:today` (trong `server/`) để có lịch hẹn của đúng ngày đó: khoảng 6 lịch cho mỗi bác sĩ khám, không trùng giờ, một số lịch đã hủy. Thêm tham số để đổi số lịch, ví dụ `npm run demo:today -- 10`.
 
 ## Tài khoản mẫu (mật khẩu `123456`)
 
@@ -70,10 +78,12 @@ Hôm demo, chạy `npm run demo:today` (trong `server/`) để có lịch hẹn 
 |---|---|
 | Bệnh nhân | benhnhan@phongkham.vn (có hồ sơ người thân, dị ứng Penicillin) |
 | Lễ tân | letan@phongkham.vn |
-| Bác sĩ khám | bs.an@phongkham.vn, bs.binh@, bs.chi@, bs.dung@, bs.em@ |
-| Bác sĩ cận lâm sàng | bs.xn@phongkham.vn (xét nghiệm), bs.sa@phongkham.vn (siêu âm, X-quang) |
+| Bác sĩ khám | bs.an@phongkham.vn, bs.binh@, bs.chi@ (trẻ em), bs.dung@ (mũi xoang), bs.em@ (tai - thính học) |
+| Bác sĩ cận lâm sàng | bs.xn@phongkham.vn (xét nghiệm, thính lực), bs.sa@phongkham.vn (nội soi, X-quang) |
 | Dược sĩ | duocsi@phongkham.vn |
 | Quản trị viên | admin@phongkham.vn |
+
+Mọi bệnh nhân có tài khoản (email `...@example.com`) cũng dùng mật khẩu `123456`.
 
 ## Chức năng đã làm
 

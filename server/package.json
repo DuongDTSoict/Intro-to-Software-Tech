@@ -9,10 +9,10 @@
     "db:push": "prisma db push",
     "db:seed": "ts-node --transpile-only prisma/seed.ts",
     "check": "node scripts/check-config.mjs",
-    "demo:today": "node scripts/demo-today.cjs",
     "demo:shift": "node scripts/shift-days.cjs",
     "demo:snapshot": "node scripts/demo-snapshot.cjs",
     "demo:reset": "node scripts/demo-reset.cjs",
+    "demo:export": "node scripts/demo-export.cjs",
     "db:reset": "prisma db push --force-reset && ts-node --transpile-only prisma/seed.ts"
   },
   "dependencies": {
