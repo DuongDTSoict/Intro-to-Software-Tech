@@ -56,11 +56,13 @@ check('BN4: khung giờ được mở lại ngay', reopened.available);
 // 2. Lễ tân tiếp nhận lịch hẹn hôm nay của Trần Thị Hoa
 const appts = await ok(rec, 'GET', `/reception/appointments?date=${today}`);
 const hoaAppt = appts.find((a) => a.patient.code === 'BN000001' && a.status === 'BOOKED');
-// Lần chạy đầu: tiếp nhận lịch hẹn. Các lần sau lịch đã dùng: tiếp nhận vãng lai (cùng luồng khám phía sau).
+const rooms = await ok(rec, 'GET', '/catalog/rooms');
+const anRoom = rooms.find((r) => r.type === 'EXAM' && r.status === 'ACTIVE' && r.specialtyId === an.specialtyId);
+// Lần chạy đầu: tiếp nhận lịch hẹn. Các lần sau lịch đã dùng (hoặc Chủ nhật không có ca): tiếp nhận vãng lai kèm phòng khám.
 const hoa = (await ok(rec, 'GET', '/reception/patients?q=BN000001'))[0];
 const visit = hoaAppt
-  ? await ok(rec, 'POST', `/reception/appointments/${hoaAppt.id}/check-in`, {})
-  : await ok(rec, 'POST', '/reception/walk-in', { patientId: hoa.id, doctorId: an.id });
+  ? await ok(rec, 'POST', `/reception/appointments/${hoaAppt.id}/check-in`, anRoom ? { roomId: anRoom.id } : {})
+  : await ok(rec, 'POST', '/reception/walk-in', { patientId: hoa.id, doctorId: an.id, ...(anRoom ? { roomId: anRoom.id } : {}) });
 check('LT3 Tiếp nhận: tạo lượt khám, cấp số', visit.status === 'WAITING' && visit.queueNo > 0, `phòng ${visit.room.code}, số ${visit.queueNo}`);
 const st = await ok(pat, 'GET', '/me/status');
 check('BN5 Bệnh nhân thấy số thứ tự', st.visits.some((v) => v.id === visit.id));

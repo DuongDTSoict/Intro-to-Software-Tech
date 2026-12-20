@@ -7,10 +7,32 @@ export function todayStr(d = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function parseYmd(s: string): [number, number, number] {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new BadRequestException('Ngày không hợp lệ (YYYY-MM-DD)');
+  const [y, mo, d] = s.split('-').map(Number);
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) {
+    throw new BadRequestException('Ngày không tồn tại trên lịch');
+  }
+  return [y, mo, d];
+}
+
+/** Đầu ngày (00:00:00.000) theo giờ cục bộ của máy chủ, khớp todayStr(). */
+export function localDayStart(s: string): Date {
+  const [y, mo, d] = parseYmd(s);
+  return new Date(y, mo - 1, d, 0, 0, 0, 0);
+}
+
+/** Đầu ngày kế tiếp (00:00:00.000) theo giờ cục bộ của máy chủ (dùng làm cận trên exclusive). */
+export function localDayEndExclusive(s: string): Date {
+  const [y, mo, d] = parseYmd(s);
+  return new Date(y, mo - 1, d + 1, 0, 0, 0, 0);
+}
+
 /** Cột @db.Date: lưu nửa đêm UTC của ngày đó. */
 export function dateOnly(s: string): Date {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s ?? '')) throw new BadRequestException('Ngày không hợp lệ (YYYY-MM-DD)');
-  return new Date(`${s}T00:00:00.000Z`);
+  const [y, mo, d] = parseYmd(s);
+  return new Date(Date.UTC(y, mo - 1, d));
 }
 
 export function dateToStr(d: Date): string {
@@ -43,6 +65,22 @@ export function required<T>(value: T | undefined | null, message: string): T {
 export function toInt(v: unknown, name: string): number {
   const n = Number(v);
   if (!Number.isInteger(n)) throw new BadRequestException(`${name} không hợp lệ`);
+  return n;
+}
+
+export function nonNegInt(v: unknown, name: string): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+    throw new BadRequestException(`${name} phải là số nguyên không âm`);
+  }
+  return n;
+}
+
+export function posInt(v: unknown, name: string): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+    throw new BadRequestException(`${name} phải là số nguyên dương`);
+  }
   return n;
 }
 

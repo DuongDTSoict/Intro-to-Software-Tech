@@ -92,7 +92,13 @@ export default function Catalog() {
                       title: 'Giá',
                       align: 'right',
                       render: (_, s) => {
-                        const hist = JSON.parse(s.priceHistory ?? '[]');
+                        let hist: any[] = [];
+                        try {
+                          const parsed = JSON.parse(s.priceHistory ?? '[]');
+                          hist = Array.isArray(parsed) ? parsed : [];
+                        } catch {
+                          hist = [];
+                        }
                         return (
                           <Popover title="Lịch sử giá" content={hist.map((h: any, i: number) => <div key={i}>{fmtDate(h.from)}: {money(h.price)}</div>)}>
                             <span style={{ borderBottom: '1px dashed #999', cursor: 'help' }}>{money(s.price)}</span>
@@ -214,7 +220,7 @@ export default function Catalog() {
                 }
               </Form.Item>
               <Form.Item name="price" label="Giá bán (đ)" rules={[{ required: true }]}><MoneyInput step={500} placeholder="Ví dụ 25.000" /></Form.Item>
-              <Form.Item name="minStock" label="Mức tồn tối thiểu"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+              <Form.Item name="minStock" label="Mức tồn tối thiểu"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
             </>
           )}
           {k === 'room' && (

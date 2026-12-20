@@ -1,15 +1,25 @@
 import { useState } from 'react';
 import { Button, Collapse, Descriptions, Empty, List, Space, Table, Tag, Typography } from 'antd';
 import { FileTextOutlined, PaperClipOutlined, PrinterOutlined } from '@ant-design/icons';
-import { fmtDate, fmtDateTime, money } from '../format';
+import { fmtDate, fmtDateTime, money, rxUsageText } from '../format';
 import { INVOICE_STATUS, INVOICE_TYPE, RX_STATUS, StatusTag } from '../labels';
 import { errorMessage, openProtectedFile } from '../api';
 import { App } from 'antd';
 import { PrescriptionDoc, PrintModal } from './Prints';
 
+function safeJsonArray(raw?: string | null): any[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function RecordView({ record, compact }: { record: any; compact?: boolean }) {
   if (!record) return <Typography.Text type="secondary">Chưa có bệnh án</Typography.Text>;
-  const addenda = JSON.parse(record.addenda ?? '[]');
+  const addenda = safeJsonArray(record.addenda);
   return (
     <>
       <Descriptions size="small" column={compact ? 2 : { xs: 1, sm: 2, md: 4 }} bordered layout={compact ? 'vertical' : 'horizontal'}>
@@ -91,7 +101,7 @@ export function RxTable({ rx }: { rx: any }) {
       dataSource={rx.items}
       columns={[
         { title: 'Thuốc', render: (_, it: any) => <>{it.medicine.name} {it.medicine.strength} <Typography.Text type="secondary">({it.medicine.activeIngredient})</Typography.Text></> },
-        { title: 'Cách dùng', render: (_, it: any) => `${it.usage} · ${it.days} ngày` },
+        { title: 'Cách dùng', render: (_, it: any) => rxUsageText(it) },
         { title: 'SL', render: (_, it: any) => <>{it.quantity} {it.medicine.unit}{it.outsideQuantity > 0 && <Tag color="orange" style={{ marginLeft: 6 }}>mua ngoài {it.outsideQuantity}</Tag>}</> },
       ]}
     />

@@ -1,17 +1,18 @@
-import { Controller, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Res } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, InternalServerErrorException, NotFoundException, Param, ParseIntPipe, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser } from '../common/auth';
-import { Role } from '../common/constants';
+import { Role, VisitStatus } from '../common/constants';
+import { dateOnly, todayStr } from '../common/util';
 import { UPLOAD_DIR } from './doctor.controller';
 import { decryptBuffer } from '../common/crypto';
 
 const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf' };
 
-/** Tệp kết quả cận lâm sàng không công khai: chỉ bác sĩ và chính bệnh nhân đó mở được. */
+/** Tệp kết quả cận lâm sàng không công khai: chỉ bác sĩ phụ trách/CLS liên quan và chính bệnh nhân đó (khi đã có kết luận) mở được. */
 @Controller('files')
 export class FilesController {
   constructor(
@@ -21,15 +22,39 @@ export class FilesController {
 
   @Get('lab/:orderId')
   async lab(@CurrentUser() user: AuthUser, @Param('orderId', ParseIntPipe) orderId: number, @Res() res: Response) {
-    const order = await this.prisma.labOrder.findUnique({ where: { id: orderId }, include: { visit: { include: { patient: true } } } });
+    const order = await this.prisma.labOrder.findUnique({ where: { id: orderId }, include: { room: true, visit: { include: { patient: true } } } });
     if (!order?.attachment) throw new NotFoundException('Không có tệp đính kèm');
-    const allowed = user.role === Role.DOCTOR || (user.role === Role.PATIENT && order.visit.patient.accountId === user.accountId);
-    if (!allowed) throw new ForbiddenException();
+
+    let allowed = false;
+    if (user.role === Role.PATIENT) {
+      const doneStatus = order.visit.status === VisitStatus.COMPLETED || order.visit.status === VisitStatus.AWAITING_DISPENSE;
+      allowed = order.visit.patient.accountId === user.accountId && doneStatus;
+    } else if (user.role === Role.DOCTOR && user.staffId) {
+      if (order.visit.doctorId === user.staffId || order.performedById === user.staffId) {
+        allowed = true;
+      } else if (user.doctorType === 'LAB' && order.roomId) {
+        const sch = await this.prisma.workSchedule.findFirst({ where: { staffId: user.staffId, roomId: order.roomId, date: dateOnly(todayStr()) } });
+        if (sch) {
+          allowed = true;
+        } else {
+          const me = await this.prisma.staff.findUnique({ where: { id: user.staffId }, select: { specialtyId: true } });
+          allowed = !!me?.specialtyId && order.room?.specialtyId === me.specialtyId;
+        }
+      }
+    }
+    if (!allowed) throw new ForbiddenException('Bạn không có quyền truy cập tệp kết quả này');
+
     const file = path.join(UPLOAD_DIR, path.basename(order.attachment));
     if (!fs.existsSync(file)) throw new NotFoundException('Tệp không còn trên máy chủ');
+    let content: Buffer;
+    try {
+      content = decryptBuffer(fs.readFileSync(file));
+    } catch {
+      throw new InternalServerErrorException('Không thể giải mã tệp đính kèm');
+    }
     await this.audit.log(user, 'VIEW', 'LabFile', orderId, undefined, { patient: `${order.visit.patient.code} · ${order.visit.patient.fullName}`, file: order.attachment });
     res.setHeader('Content-Type', MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
-    res.send(decryptBuffer(fs.readFileSync(file)));
+    res.send(content);
   }
 }

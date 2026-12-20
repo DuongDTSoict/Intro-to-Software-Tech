@@ -70,6 +70,9 @@ const ACTION: Record<string, [string, string]> = {
   CHANGE_ROOM: ['Đổi phòng', 'gold'],
   VNPAY_CREATE: ['Tạo link VNPAY', 'blue'],
   VNPAY_PAID: ['VNPAY xác nhận', 'green'],
+  VNPAY_NEEDS_REFUND: ['VNPAY cần hoàn tiền', 'red'],
+  UPDATE_PURCHASE: ['Sửa đơn thuốc mua', 'gold'],
+  RESCHEDULE: ['Đổi giờ hẹn', 'gold'],
 };
 const ENTITY: Record<string, string> = {
   MedicalRecord: 'Bệnh án',
@@ -99,7 +102,7 @@ export default function Audit() {
   const [rows, setRows] = useState<any[]>();
   const load = useCallback(() => {
     setRows(undefined);
-    get('/admin/audit', { entity, action }).then(setRows);
+    get('/admin/audit', { entity, action }).then(setRows).catch(() => setRows([]));
   }, [entity, action]);
   useEffect(() => {
     load();
@@ -109,9 +112,11 @@ export default function Audit() {
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [['Thời điểm', 'Tài khoản', 'Vai trò', 'Hành động', 'Đối tượng', 'Mã', 'IP'], ...(rows ?? []).map((r) => [fmtDateTime(r.createdAt), r.account?.email, ROLE[r.account?.role] ?? '', ACTION[r.action]?.[0] ?? r.action, ENTITY[r.entity] ?? r.entity, r.entityId, showIp(r.ip)])];
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['﻿' + lines.map((l) => l.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map((l) => l.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.href = url;
     a.download = 'nhat-ky-truy-cap.csv';
     a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (

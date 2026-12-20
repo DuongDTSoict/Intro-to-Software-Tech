@@ -1,14 +1,15 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { ApptStatus, InvoiceStatus, Priority, Role, Rules, VisitStatus } from '../common/constants';
-import { dateOnly, required, slotDateTime, todayStr, toMinutes } from '../common/util';
+import { dateOnly, dateToStr, posInt, required, slotDateTime, todayStr, toMinutes } from '../common/util';
 import { AppointmentService } from './appointment.service';
 import { QueueService } from './queue.service';
 import { BillingService, invoiceInclude } from './billing.service';
 import { patientData } from './patient.controller';
-import { nextPatientCode } from './auth.controller';
+import { createPatientWithCode } from './auth.controller';
 
 @Roles(Role.RECEPTIONIST, Role.ADMIN)
 @Controller('reception')
@@ -42,8 +43,10 @@ export class ReceptionController {
 
   @Post('patients')
   async createPatient(@CurrentUser() user: AuthUser, @Body() body: any) {
-    required(body.fullName, 'Nhập họ tên');
-    const p = await this.prisma.patient.create({ data: { ...patientData(body), fullName: body.fullName, code: await nextPatientCode(this.prisma) } });
+    const fullName = required(body.fullName, 'Nhập họ tên').trim();
+    const p = await createPatientWithCode(this.prisma, (code) =>
+      this.prisma.patient.create({ data: { ...patientData(body), fullName, code } }),
+    );
     await this.audit.log(user, 'CREATE', 'Patient', p.id, undefined, p);
     return p;
   }
@@ -129,6 +132,22 @@ export class ReceptionController {
     return sch[0].roomId;
   }
 
+  private async assertExamDoctor(doctorId: number) {
+    const doc = await this.prisma.staff.findUnique({ where: { id: doctorId }, include: { account: { select: { status: true } } } });
+    if (!doc || !doc.active || doc.doctorType !== 'EXAM' || doc.account.status !== 'ACTIVE') {
+      throw new BadRequestException('Bác sĩ khám không hợp lệ hoặc đã ngừng hoạt động');
+    }
+    return doc;
+  }
+
+  private async assertExamRoom(roomId: number) {
+    const room = await this.prisma.room.findUnique({ where: { id: roomId } });
+    if (!room || room.type !== 'EXAM' || room.status !== 'ACTIVE') {
+      throw new BadRequestException('Phòng khám không hợp lệ hoặc đã ngừng hoạt động');
+    }
+    return room;
+  }
+
   @Post('appointments/:id/check-in')
   async checkIn(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { roomId?: number; emergency?: boolean }) {
     const appt = await this.prisma.appointment.findUnique({ where: { id } });
@@ -136,36 +155,51 @@ export class ReceptionController {
     if (appt.status !== ApptStatus.BOOKED) throw new BadRequestException('Lịch hẹn không ở trạng thái đã đặt');
     const date = appt.date.toISOString().slice(0, 10);
     if (date !== todayStr()) throw new BadRequestException('Chỉ tiếp nhận lịch hẹn của hôm nay');
-    const roomId = body.roomId ?? (await this.roomForToday(appt.doctorId, appt.slot));
+    const roomId = body.roomId ? posInt(body.roomId, 'roomId') : await this.roomForToday(appt.doctorId, appt.slot);
     if (!roomId) throw new BadRequestException('Bác sĩ không có lịch làm việc hôm nay, hãy chọn phòng');
+    await this.assertExamRoom(roomId);
     // Quy tắc 4: đến muộn quá 15 phút thì xếp chung với khách đến trực tiếp.
     const late = Date.now() - slotDateTime(date, appt.slot).getTime() > Rules.LATE_GRACE_MINUTES * 60000;
     const priority = body.emergency ? Priority.EMERGENCY : late ? Priority.WALK_IN : Priority.APPOINTMENT;
-    const visit = await this.prisma.$transaction(async (tx) => {
-      await tx.appointment.update({ where: { id }, data: { status: ApptStatus.CHECKED_IN } });
-      return tx.visit.create({
-        data: { date: dateOnly(todayStr()), patientId: appt.patientId, doctorId: appt.doctorId, roomId, appointmentId: id, priority, queueNo: await this.queue.nextQueueNo(roomId) },
-        include: { patient: true, room: true, doctor: true },
+    try {
+      const visit = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.appointment.updateMany({ where: { id, status: ApptStatus.BOOKED }, data: { status: ApptStatus.CHECKED_IN } });
+        if (claimed.count === 0) throw new BadRequestException('Lịch hẹn này đã được tiếp nhận hoặc hủy');
+        return tx.visit.create({
+          data: { date: dateOnly(todayStr()), patientId: appt.patientId, doctorId: appt.doctorId, roomId, appointmentId: id, priority, queueNo: await this.queue.nextQueueNo(roomId, todayStr(), tx) },
+          include: { patient: true, room: true, doctor: true },
+        });
       });
-    });
-    await this.audit.log(user, 'CHECK_IN', 'Visit', visit.id, undefined, { patient: `${visit.patient.code} · ${visit.patient.fullName}`, room: visit.room.code, queueNo: visit.queueNo, priority: visit.priority });
-    return { ...visit, late };
+      await this.audit.log(user, 'CHECK_IN', 'Visit', visit.id, undefined, { patient: `${visit.patient.code} · ${visit.patient.fullName}`, room: visit.room.code, queueNo: visit.queueNo, priority: visit.priority });
+      return { ...visit, late };
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new BadRequestException('Lịch hẹn này đã được tiếp nhận');
+      }
+      throw e;
+    }
   }
 
   /** Khách đến trực tiếp không cần lịch hẹn vẫn có lượt khám. */
   @Post('walk-in')
   async walkIn(@CurrentUser() user: AuthUser, @Body() body: { patientId: number; doctorId: number; roomId?: number; emergency?: boolean }) {
-    const patientId = Number(required(body.patientId, 'Chọn hồ sơ bệnh nhân'));
-    const doctorId = Number(required(body.doctorId, 'Chọn bác sĩ'));
-    const roomId = body.roomId ? Number(body.roomId) : await this.roomForToday(doctorId);
+    const patientId = posInt(required(body.patientId, 'Chọn hồ sơ bệnh nhân'), 'patientId');
+    const doctorId = posInt(required(body.doctorId, 'Chọn bác sĩ'), 'doctorId');
+    await this.assertExamDoctor(doctorId);
+    const roomId = body.roomId ? posInt(body.roomId, 'roomId') : await this.roomForToday(doctorId);
     if (!roomId) throw new BadRequestException('Bác sĩ không có lịch làm việc hôm nay, hãy chọn phòng');
-    const open = await this.prisma.visit.findFirst({
-      where: { patientId, date: dateOnly(todayStr()), status: { in: [VisitStatus.WAITING, VisitStatus.IN_EXAM] } },
-    });
-    if (open) throw new BadRequestException('Bệnh nhân đang có lượt chờ khám hôm nay');
-    const visit = await this.prisma.visit.create({
-      data: { date: dateOnly(todayStr()), patientId, doctorId, roomId, priority: body.emergency ? Priority.EMERGENCY : Priority.WALK_IN, queueNo: await this.queue.nextQueueNo(roomId) },
-      include: { patient: true, room: true, doctor: true },
+    await this.assertExamRoom(roomId);
+    const patient = await this.prisma.patient.findUnique({ where: { id: patientId } });
+    if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
+    const visit = await this.prisma.$transaction(async (tx) => {
+      const open = await tx.visit.findFirst({
+        where: { patientId, date: dateOnly(todayStr()), status: { in: [VisitStatus.WAITING, VisitStatus.IN_EXAM] } },
+      });
+      if (open) throw new BadRequestException('Bệnh nhân đang có lượt chờ khám hôm nay');
+      return tx.visit.create({
+        data: { date: dateOnly(todayStr()), patientId, doctorId, roomId, priority: body.emergency ? Priority.EMERGENCY : Priority.WALK_IN, queueNo: await this.queue.nextQueueNo(roomId, todayStr(), tx) },
+        include: { patient: true, room: true, doctor: true },
+      });
     });
     await this.audit.log(user, 'CHECK_IN', 'Visit', visit.id, undefined, { patient: `${visit.patient.code} · ${visit.patient.fullName}`, room: visit.room.code, queueNo: visit.queueNo, priority: visit.priority });
     return visit;
@@ -182,23 +216,48 @@ export class ReceptionController {
 
   @Post('visits/:id/room')
   async changeRoom(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { roomId: number; doctorId?: number }) {
-    const v = await this.prisma.visit.findUniqueOrThrow({ where: { id } });
+    const v = await this.prisma.visit.findUnique({ where: { id } });
+    if (!v) throw new NotFoundException('Không tìm thấy lượt khám');
     if (v.status !== VisitStatus.WAITING) throw new BadRequestException('Chỉ đổi phòng khi bệnh nhân đang chờ khám');
-    const roomId = Number(body.roomId);
-    const updated = await this.prisma.visit.update({
-      where: { id },
-      data: { roomId, doctorId: body.doctorId ? Number(body.doctorId) : v.doctorId, queueNo: await this.queue.nextQueueNo(roomId) },
+    const roomId = posInt(body.roomId, 'roomId');
+    await this.assertExamRoom(roomId);
+    const doctorId = body.doctorId ? posInt(body.doctorId, 'doctorId') : v.doctorId;
+    if (body.doctorId) await this.assertExamDoctor(doctorId);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const visitDate = dateToStr(v.date);
+      return tx.visit.update({
+        where: { id },
+        data: { roomId, doctorId, queueNo: await this.queue.nextQueueNo(roomId, visitDate, tx) },
+      });
     });
-    await this.audit.log(user, 'CHANGE_ROOM', 'Visit', id, { roomId: v.roomId }, { roomId });
+    await this.audit.log(user, 'CHANGE_ROOM', 'Visit', id, { roomId: v.roomId, doctorId: v.doctorId }, { roomId, doctorId });
     return updated;
   }
 
   @Post('visits/:id/cancel')
   async cancelVisit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    const v = await this.prisma.visit.findUniqueOrThrow({ where: { id } });
-    if (v.status !== VisitStatus.WAITING) throw new BadRequestException('Chỉ hủy được khi bệnh nhân chưa được khám');
-    await this.prisma.visit.update({ where: { id }, data: { status: VisitStatus.CANCELLED } });
-    await this.audit.log(user, 'CANCEL', 'Visit', id, { status: v.status }, { status: VisitStatus.CANCELLED });
+    const v = await this.prisma.visit.findUnique({
+      where: { id },
+      include: { record: { select: { id: true } }, labOrders: { select: { id: true }, take: 1 }, invoices: { select: { id: true }, take: 1 } },
+    });
+    if (!v) throw new NotFoundException('Không tìm thấy lượt khám');
+    if (v.status !== VisitStatus.WAITING || v.startedAt !== null || v.record || v.labOrders.length || v.invoices.length) {
+      throw new BadRequestException('Chỉ hủy được khi bệnh nhân chưa được khám và chưa phát sinh bệnh án/chỉ định/hóa đơn');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.visit.updateMany({
+        where: { id, status: VisitStatus.WAITING, startedAt: null },
+        data: { status: VisitStatus.CANCELLED, appointmentId: null },
+      });
+      if (claimed.count === 0) throw new BadRequestException('Chỉ hủy được khi bệnh nhân chưa được khám');
+      if (v.appointmentId) {
+        await tx.appointment.updateMany({
+          where: { id: v.appointmentId, status: ApptStatus.CHECKED_IN },
+          data: { status: ApptStatus.BOOKED },
+        });
+      }
+    });
+    await this.audit.log(user, 'CANCEL', 'Visit', id, { status: v.status }, { status: VisitStatus.CANCELLED, appointmentId: v.appointmentId });
     return { ok: true };
   }
 

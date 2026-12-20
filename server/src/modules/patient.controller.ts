@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
@@ -6,7 +6,7 @@ import { ApptStatus, Role, VisitStatus } from '../common/constants';
 import { dateOnly, required, todayStr } from '../common/util';
 import { AppointmentService } from './appointment.service';
 import { QueueService } from './queue.service';
-import { nextPatientCode } from './auth.controller';
+import { createPatientWithCode } from './auth.controller';
 import { encryptText } from '../common/crypto';
 
 export const PATIENT_EDITABLE = ['fullName', 'dob', 'gender', 'nationalId', 'phone', 'address', 'medicalHistory', 'allergies'] as const;
@@ -15,7 +15,13 @@ export function patientData(body: Record<string, any>) {
   const data: Record<string, any> = {};
   for (const k of PATIENT_EDITABLE) {
     if (body[k] === undefined) continue;
-    data[k] = k === 'dob' ? (body.dob ? dateOnly(body.dob) : null) : k === 'nationalId' ? encryptText(body[k]) : body[k] === '' ? null : body[k];
+    if (k === 'fullName') {
+      const name = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+      if (!name) throw new BadRequestException('Họ tên không được để trống');
+      data[k] = name;
+    } else {
+      data[k] = k === 'dob' ? (body.dob ? dateOnly(body.dob) : null) : k === 'nationalId' ? encryptText(body[k]) : body[k] === '' ? null : body[k];
+    }
   }
   return data;
 }
@@ -54,16 +60,19 @@ export class PatientController {
 
   @Post('profiles')
   async addRelative(@CurrentUser() user: AuthUser, @Body() body: any) {
-    required(body.fullName, 'Nhập họ tên');
-    return this.prisma.patient.create({
-      data: {
-        ...patientData(body),
-        fullName: body.fullName,
-        relation: required(body.relation, 'Nhập quan hệ (ví dụ: Con, Mẹ)'),
-        code: await nextPatientCode(this.prisma),
-        accountId: user.accountId,
-      },
-    });
+    const fullName = required(body.fullName, 'Nhập họ tên').trim();
+    const relation = required(body.relation, 'Nhập quan hệ (ví dụ: Con, Mẹ)').trim();
+    return createPatientWithCode(this.prisma, (code) =>
+      this.prisma.patient.create({
+        data: {
+          ...patientData(body),
+          fullName,
+          relation,
+          code,
+          accountId: user.accountId,
+        },
+      }),
+    );
   }
 
   @Put('profiles/:id')

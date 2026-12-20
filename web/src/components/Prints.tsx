@@ -1,6 +1,6 @@
 import { Button, Modal } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
-import { ageText, fmtDate, fmtDateTime, genderText, money } from '../format';
+import { ageText, fmtDate, fmtDateTime, genderText, money, rxUsageText } from '../format';
 import { INVOICE_TYPE } from '../labels';
 import { CLINIC_ADDRESS, CLINIC_NAME, CLINIC_PHONE } from '../clinic';
 
@@ -57,7 +57,7 @@ export function PrescriptionDoc({ visit, patient }: { visit: any; patient: any }
                 {it.outsideQuantity > 0 && <div style={{ fontSize: 12 }}>mua ngoài {it.outsideQuantity}</div>}
               </td>
               <td>
-                {it.usage} · {it.days} ngày
+                {rxUsageText(it)}
               </td>
             </tr>
           ))}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Empty, Segmented, Select, Space, Spin, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { get } from '../api';
@@ -17,30 +17,51 @@ export default function SlotPicker({ value, onChange, fixedDoctorId, reloadKey }
   const [days, setDays] = useState<string[]>([]);
   const [slots, setSlots] = useState<{ slot: string; available: boolean }[] | null>(null);
   const doctorId = fixedDoctorId ?? value.doctorId;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     if (fixedDoctorId) return;
-    get('/catalog/specialties', { clinical: true }).then(setSpecialties);
+    let alive = true;
+    get('/catalog/specialties', { clinical: true })
+      .then((res) => { if (alive) setSpecialties(res); })
+      .catch(() => { if (alive) setSpecialties([]); });
+    return () => { alive = false; };
   }, [fixedDoctorId]);
 
   useEffect(() => {
     if (fixedDoctorId || !value.specialtyId) return setDoctors([]);
-    get('/catalog/doctors', { specialtyId: value.specialtyId }).then(setDoctors);
+    let alive = true;
+    get('/catalog/doctors', { specialtyId: value.specialtyId })
+      .then((res) => { if (alive) setDoctors(res); })
+      .catch(() => { if (alive) setDoctors([]); });
+    return () => { alive = false; };
   }, [value.specialtyId, fixedDoctorId]);
 
   useEffect(() => {
     if (!doctorId) return setDays([]);
-    get<string[]>(`/catalog/doctors/${doctorId}/days`).then((d) => {
-      setDays(d);
-      if (!value.date || !d.includes(value.date)) onChange({ ...value, doctorId, date: d[0], slot: undefined });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let alive = true;
+    get<string[]>(`/catalog/doctors/${doctorId}/days`)
+      .then((d) => {
+        if (!alive) return;
+        setDays(d);
+        const cur = valueRef.current;
+        if (!cur.date || !d.includes(cur.date)) onChangeRef.current({ ...cur, doctorId, date: d[0], slot: undefined });
+      })
+      .catch(() => { if (alive) setDays([]); });
+    return () => { alive = false; };
   }, [doctorId]);
 
   useEffect(() => {
     if (!doctorId || !value.date) return setSlots(null);
+    let alive = true;
     setSlots(null);
-    get(`/catalog/doctors/${doctorId}/slots`, { date: value.date }).then(setSlots);
+    get(`/catalog/doctors/${doctorId}/slots`, { date: value.date })
+      .then((res) => { if (alive) setSlots(res); })
+      .catch(() => { if (alive) setSlots([]); });
+    return () => { alive = false; };
   }, [doctorId, value.date, reloadKey]);
 
   const morning = slots?.filter((s) => s.slot < '12:00') ?? [];
@@ -93,7 +114,7 @@ export default function SlotPicker({ value, onChange, fixedDoctorId, reloadKey }
             style={{ maxWidth: '100%', overflowX: 'auto' }}
           />
         ) : (
-          <Empty description="Bác sĩ chưa có lịch làm việc trong 30 ngày tới" />
+          <Empty description="Bác sĩ chưa có lịch làm việc trong thời gian tới" />
         ))}
       {value.date &&
         (slots === null ? (

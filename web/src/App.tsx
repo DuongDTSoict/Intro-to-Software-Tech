@@ -32,10 +32,13 @@ import Emails from './pages/admin/Emails';
 import MockGateway from './pages/payment/MockGateway';
 import PaymentResult from './pages/payment/PaymentResult';
 
-function Guard({ roles, children }: { roles: AuthUser['role'][]; children: ReactNode }) {
+function Guard({ roles, doctorType, children }: { roles: AuthUser['role'][]; doctorType?: 'EXAM' | 'LAB'; children: ReactNode }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/dang-nhap" replace />;
   if (!roles.includes(user.role)) return <Result status="403" title="Không có quyền" subTitle="Trang này không dành cho vai trò của bạn." />;
+  if (doctorType && user.role === 'DOCTOR' && user.doctorType !== doctorType) {
+    return <Result status="403" title="Không có quyền" subTitle={doctorType === 'LAB' ? 'Trang này dành cho bác sĩ cận lâm sàng.' : 'Trang này dành cho bác sĩ khám bệnh.'} />;
+  }
   return <>{children}</>;
 }
 
@@ -62,10 +65,10 @@ export default function App() {
         <Route path="/le-tan/benh-nhan" element={<Guard roles={['RECEPTIONIST', 'ADMIN']}><ReceptionPatients /></Guard>} />
         <Route path="/le-tan/thu-tien" element={<Guard roles={['RECEPTIONIST', 'ADMIN']}><Billing /></Guard>} />
 
-        <Route path="/bac-si/hang-doi" element={<Guard roles={['DOCTOR']}><DoctorQueue /></Guard>} />
-        <Route path="/bac-si/kham/:id" element={<Guard roles={['DOCTOR']}><Exam /></Guard>} />
-        <Route path="/bac-si/can-lam-sang" element={<Guard roles={['DOCTOR']}><LabOrders /></Guard>} />
-        <Route path="/bac-si/ton-kho" element={<Guard roles={['DOCTOR']}><Stock readOnly /></Guard>} />
+        <Route path="/bac-si/hang-doi" element={<Guard roles={['DOCTOR']} doctorType="EXAM"><DoctorQueue /></Guard>} />
+        <Route path="/bac-si/kham/:id" element={<Guard roles={['DOCTOR']} doctorType="EXAM"><Exam /></Guard>} />
+        <Route path="/bac-si/can-lam-sang" element={<Guard roles={['DOCTOR']} doctorType="LAB"><LabOrders /></Guard>} />
+        <Route path="/bac-si/ton-kho" element={<Guard roles={['DOCTOR']} doctorType="EXAM"><Stock readOnly /></Guard>} />
 
         <Route path="/duoc-si/phat-thuoc" element={<Guard roles={['PHARMACIST']}><Dispense /></Guard>} />
         <Route path="/duoc-si/kho" element={<Guard roles={['PHARMACIST']}><Stock /></Guard>} />

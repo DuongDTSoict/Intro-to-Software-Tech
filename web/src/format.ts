@@ -30,3 +30,16 @@ export function rxQuantity(dosePerTime: number, timesPerDay: number, days: numbe
   const per = dosesPerUnit && dosesPerUnit > 0 ? dosesPerUnit : 1;
   return Math.max(1, Math.ceil(total / per - 1e-9));
 }
+
+/**
+ * Chuỗi cách dùng đầy đủ để hiển thị trên đơn in, lịch sử khám và màn phát thuốc.
+ * Luôn bao gồm liều/lần & số lần/ngày (đặc biệt quan trọng với thuốc đa liều), tránh mất liều khi bác sĩ gõ ghi chú tự do.
+ */
+export function rxUsageText(it: any): string {
+  const doseUnit = it.medicine?.doseUnit || it.medicine?.unit || '';
+  const base = `Ngày ${it.timesPerDay} lần, mỗi lần ${it.dosePerTime} ${doseUnit}`.trim();
+  const custom = typeof it.usage === 'string' ? it.usage.trim() : '';
+  const isDefault = !custom || /^Ngày\s+\d+\s+lần/i.test(custom);
+  const detail = isDefault ? (custom || base) : `${base} (${custom})`;
+  return `${detail} · ${it.days} ngày`;
+}

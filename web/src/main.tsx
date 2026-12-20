@@ -1,7 +1,7 @@
-import { StrictMode } from 'react';
+import { Component, ErrorInfo, ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { App as AntApp, ConfigProvider } from 'antd';
+import { App as AntApp, Button, ConfigProvider, Result } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
@@ -14,19 +14,43 @@ import './styles.css';
 dayjs.locale('vi');
 
 /**
- * Mỗi lần chạy lại máy chủ (start.bat) thì phải đăng nhập lại: máy chủ trả về mã lần chạy,
- * khác mã đã lưu thì xóa phiên cũ trước khi hiện giao diện. Không gọi được máy chủ thì giữ nguyên.
+ * Mỗi lần chạy lại máy chủ (start.bat) thì phải đăng nhập lại: lưu mã lần chạy theo tab (sessionStorage)
+ * để đồng bộ với phiên đăng nhập — mọi tab đang mở đều tự xóa phiên cũ khi server restart.
  */
 const BOOT_KEY = 'clinic.bootId';
+localStorage.removeItem(BOOT_KEY);
 async function checkBoot() {
   try {
     const { data } = await axios.get<{ bootId: string }>('/api/auth/boot', { timeout: 3000 });
-    if (localStorage.getItem(BOOT_KEY) !== data.bootId) {
+    if (sessionStorage.getItem(BOOT_KEY) !== data.bootId) {
       session.set(null);
-      localStorage.setItem(BOOT_KEY, data.bootId);
+      sessionStorage.setItem(BOOT_KEY, data.bootId);
     }
   } catch {
     /* bỏ qua */
+  }
+}
+
+class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message?: string }> {
+  state: { hasError: boolean; message?: string } = { hasError: false };
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('UI ErrorBoundary:', error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <Result
+          status="error"
+          title="Giao diện gặp sự cố"
+          subTitle={this.state.message || 'Vui lòng tải lại trang.'}
+          extra={<Button type="primary" onClick={() => window.location.reload()}>Tải lại trang</Button>}
+        />
+      );
+    }
+    return this.props.children;
   }
 }
 
@@ -54,7 +78,9 @@ checkBoot().then(() => createRoot(document.getElementById('root')!).render(
       <AntApp>
         <BrowserRouter>
           <AuthProvider>
-            <App />
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
           </AuthProvider>
         </BrowserRouter>
       </AntApp>

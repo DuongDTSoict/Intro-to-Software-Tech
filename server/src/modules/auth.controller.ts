@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Post, Req, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { MailService, mailLayout } from '../common/mail.service';
@@ -7,13 +8,29 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Public } from '../common/auth';
 import { Role, RoleName, Rules } from '../common/constants';
-import { required } from '../common/util';
+import { dateOnly, required } from '../common/util';
 import { clientIp } from '../common/request-context';
 
-export async function nextPatientCode(prisma: PrismaService): Promise<string> {
+export async function nextPatientCode(prisma: PrismaService, offset = 0): Promise<string> {
   const last = await prisma.patient.findFirst({ orderBy: { id: 'desc' }, select: { id: true } });
-  return `BN${String((last?.id ?? 0) + 1).padStart(6, '0')}`;
+  return `BN${String((last?.id ?? 0) + 1 + offset).padStart(6, '0')}`;
 }
+
+/** Chống trùng mã BNxxxxxx khi nhiều request tạo hồ sơ đồng thời (retry khi gặp P2002). */
+export async function createPatientWithCode<T>(prisma: PrismaService, createFn: (code: string) => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = await nextPatientCode(prisma, attempt);
+    try {
+      return await createFn(code);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && attempt < 4) continue;
+      throw e;
+    }
+  }
+  throw new BadRequestException('Không cấp được mã hồ sơ bệnh nhân, vui lòng thử lại');
+}
+
+const pwdSig = (passwordHash: string) => crypto.createHash('sha256').update(passwordHash).digest('hex').slice(0, 12);
 
 /** Mã của lần chạy máy chủ hiện tại: đổi mỗi lần khởi động, giao diện so mã này để bỏ phiên đăng nhập của lần chạy trước. */
 const BOOT_ID = crypto.randomUUID();
@@ -66,7 +83,12 @@ export class AuthController {
       await this.prisma.otpCode.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
       throw new BadRequestException('Mã xác thực không đúng');
     }
-    await this.prisma.otpCode.update({ where: { id: otp.id }, data: { usedAt: new Date() } });
+    // Chiếm quyền dùng OTP nguyên tử: chống 2 request dùng song song cùng 1 mã.
+    const claimed = await this.prisma.otpCode.updateMany({
+      where: { id: otp.id, usedAt: null, attempts: { lt: 5 } },
+      data: { usedAt: new Date() },
+    });
+    if (claimed.count === 0) throw new BadRequestException('Mã xác thực đã được sử dụng, vui lòng gửi lại');
   }
 
   private async issueTokens(accountId: number) {
@@ -87,7 +109,7 @@ export class AuthController {
     return {
       user,
       accessToken: this.jwt.sign(user, { secret: process.env.JWT_SECRET, expiresIn: accessTtl }),
-      refreshToken: this.jwt.sign({ accountId: acc.id }, { secret: process.env.JWT_REFRESH_SECRET, expiresIn: '1d' }),
+      refreshToken: this.jwt.sign({ accountId: acc.id, pwdSig: pwdSig(acc.passwordHash) }, { secret: process.env.JWT_REFRESH_SECRET, expiresIn: '1d' }),
     };
   }
 
@@ -127,10 +149,12 @@ export class AuthController {
   @Post('refresh')
   async refresh(@Body() body: { refreshToken: string }) {
     try {
-      const { accountId } = this.jwt.verify(body.refreshToken, { secret: process.env.JWT_REFRESH_SECRET });
-      const acc = await this.prisma.account.findUnique({ where: { id: accountId } });
+      const payload = this.jwt.verify<{ accountId: number; pwdSig?: string }>(body.refreshToken, { secret: process.env.JWT_REFRESH_SECRET });
+      const acc = await this.prisma.account.findUnique({ where: { id: payload.accountId } });
       if (!acc || acc.status !== 'ACTIVE') throw new Error();
-      return this.issueTokens(accountId);
+      if (acc.lockedUntil && acc.lockedUntil > new Date()) throw new Error();
+      if (!payload.pwdSig || payload.pwdSig !== pwdSig(acc.passwordHash)) throw new Error();
+      return this.issueTokens(acc.id);
     } catch {
       throw new UnauthorizedException('Phiên đăng nhập đã hết hạn');
     }
@@ -154,30 +178,35 @@ export class AuthController {
   ) {
     const fullName = required(body.fullName, 'Nhập họ tên').trim();
     const email = required(body.email, 'Nhập email').trim().toLowerCase();
+    const phone = typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim() : null;
+    const dob = body.dob ? dateOnly(body.dob) : null;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new BadRequestException('Email không hợp lệ');
     if ((body.password ?? '').length < 6) throw new BadRequestException('Mật khẩu tối thiểu 6 ký tự');
     if (!body.consent) throw new BadRequestException('Bạn cần đồng ý cho phòng khám xử lý dữ liệu sức khỏe');
-    if (await this.prisma.account.findFirst({ where: { OR: [{ email }, ...(body.phone ? [{ phone: body.phone }] : [])] } })) {
+    if (await this.prisma.account.findFirst({ where: { OR: [{ email }, ...(phone ? [{ phone }] : [])] } })) {
       throw new BadRequestException('Email hoặc số điện thoại đã được đăng ký');
     }
     await this.verifyOtp(email, body.otp);
-    const acc = await this.prisma.account.create({
-      data: {
-        email,
-        phone: body.phone || null,
-        role: Role.PATIENT,
-        passwordHash: await bcrypt.hash(body.password, 10),
-        patients: {
-          create: {
-            code: await nextPatientCode(this.prisma),
-            fullName,
-            phone: body.phone || null,
-            dob: body.dob ? new Date(`${body.dob}T00:00:00Z`) : null,
-            gender: body.gender || null,
+    const passwordHash = await bcrypt.hash(body.password, 10);
+    const acc = await createPatientWithCode(this.prisma, (code) =>
+      this.prisma.account.create({
+        data: {
+          email,
+          phone,
+          role: Role.PATIENT,
+          passwordHash,
+          patients: {
+            create: {
+              code,
+              fullName,
+              phone,
+              dob,
+              gender: body.gender || null,
+            },
           },
         },
-      },
-    });
+      }),
+    );
     return this.issueTokens(acc.id);
   }
 

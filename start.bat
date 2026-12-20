@@ -15,7 +15,7 @@ cd /d "%~dp0server"
 if not exist node_modules call npm install
 if not exist .env (
   copy .env.example .env >nul
-  node -e "const q=String.fromCharCode(34);require('fs').appendFileSync('.env','\nDATA_KEY='+q+require('crypto').randomBytes(32).toString('hex')+q+'\n')"
+  node -e "const fs=require('fs'),c=require('crypto'),q=String.fromCharCode(34);let s=fs.readFileSync('.env','utf8');s=s.replace(/^JWT_SECRET=.*$/m,'JWT_SECRET='+q+c.randomBytes(32).toString('hex')+q).replace(/^JWT_REFRESH_SECRET=.*$/m,'JWT_REFRESH_SECRET='+q+c.randomBytes(32).toString('hex')+q);fs.writeFileSync('.env',s+'\r\nDATA_KEY='+q+c.randomBytes(32).toString('hex')+q+'\r\n');"
 )
 call npx prisma generate >nul
 call npx prisma db push --skip-generate || goto :error

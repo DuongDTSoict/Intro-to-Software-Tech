@@ -49,11 +49,18 @@ const admin = await login('admin@phongkham.vn');
 {
   const binh = await login('bs.binh@phongkham.vn');
   const docs = (await call('GET', '/catalog/doctors', null, lt)).j;
-  const binhId = docs.find((d) => d.fullName.includes('Bình')).id;
+  const binhDoc = docs.find((d) => d.fullName.includes('Bình'));
+  const binhId = binhDoc.id;
+  const rooms = (await call('GET', '/catalog/rooms', null, lt)).j;
+  const binhRoom = rooms.find((r) => r.type === 'EXAM' && r.status === 'ACTIVE' && r.specialtyId === binhDoc.specialtyId);
   const pts = (await call('GET', '/reception/patients?q=BN0000', null, lt)).j;
   const list = Array.isArray(pts) ? pts : pts.items;
   let v;
-  for (const p of list.slice(5)) { const w = await call('POST', '/reception/walk-in', { patientId: p.id, doctorId: binhId }, lt); if (w.s < 300) { v = w.j; break; } }
+  for (const p of list.slice(5)) {
+    const w = await call('POST', '/reception/walk-in', { patientId: p.id, doctorId: binhId, ...(binhRoom ? { roomId: binhRoom.id } : {}) }, lt);
+    if (w.s < 300) { v = w.j; break; }
+  }
+  if (!v?.id) throw new Error('Không tạo được lượt khám vãng lai cho bác sĩ Bình');
   console.log('  lượt vãng lai:', v?.id, v?.patient?.fullName);
   const qd = (await call('GET', '/doctor/queue', null, binh)).j;
   for (const o of (qd.others ?? []).filter((o) => o.status === 'IN_EXAM')) await call('POST', `/doctor/visits/${o.id}/requeue`, null, binh);
@@ -134,3 +141,4 @@ r = await fetch('http://localhost:3000/socket.io/?EIO=4&transport=polling');
 ok(r.status === 200, `socket.io polling handshake ${r.status}`);
 
 console.log(`\n${pass} PASS, ${fail} FAIL`);
+process.exit(fail ? 1 : 0);

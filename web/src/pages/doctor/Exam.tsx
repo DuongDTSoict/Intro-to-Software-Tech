@@ -30,6 +30,7 @@ import { ageText, fmtDate, genderText, money, rxQuantity } from '../../format';
 import { LAB_STATUS, StatusTag, VISIT_STATUS, SERVICE_TYPE } from '../../labels';
 import VisitHistory, { LabResults, RecordView, RxTable } from '../../components/VisitHistory';
 import SlotPicker, { Choice } from '../../components/SlotPicker';
+import { useLive } from '../../live';
 
 const ICD10 = [
   ['J00', 'Viêm mũi họng cấp (cảm lạnh)'],
@@ -76,19 +77,22 @@ interface RxRow {
 export default function Exam() {
   const { id } = useParams();
   const nav = useNavigate();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [data, setData] = useState<{ visit: any; history: any[]; currentMeds: any[] }>();
   const [services, setServices] = useState<any[]>([]);
   const [medicines, setMedicines] = useState<any[]>([]);
   const [recordForm] = Form.useForm();
+  const [addendumForm] = Form.useForm();
   const [labPick, setLabPick] = useState<number[]>([]);
   const [rows, setRows] = useState<RxRow[]>([]);
   const [rxNote, setRxNote] = useState('');
   const [warnings, setWarnings] = useState<{ index: number; message: string }[]>([]);
   const [finishOpen, setFinishOpen] = useState(false);
+  const [addendumOpen, setAddendumOpen] = useState(false);
   const [followUp, setFollowUp] = useState(false);
   const [fuChoice, setFuChoice] = useState<Choice>({});
   const [saving, setSaving] = useState('');
+  const [finishing, setFinishing] = useState(false);
 
   const load = useCallback(async () => {
     const d = await get(`/doctor/visits/${id}`);
@@ -102,12 +106,15 @@ export default function Exam() {
 
   useEffect(() => {
     load().catch((e) => message.error(errorMessage(e)));
-    get('/catalog/services').then((s) => setServices(s.filter((x: any) => x.type !== 'EXAM')));
-    get('/catalog/medicines').then(setMedicines);
+    get('/catalog/services').then((s) => setServices(s.filter((x: any) => x.type !== 'EXAM'))).catch((e) => message.error(errorMessage(e)));
+    get('/catalog/medicines').then(setMedicines).catch((e) => message.error(errorMessage(e)));
   }, [load, message]);
 
   const v = data?.visit;
   const editable = v?.status === 'IN_EXAM';
+  useLive(['queue', 'lab'], () => {
+    if (!editable) load().catch(() => {});
+  });
   const p = v?.patient;
   const medById = useMemo(() => new Map(medicines.map((m) => [m.id, m])), [medicines]);
 
@@ -127,13 +134,24 @@ export default function Exam() {
     }
   };
 
-  const saveRecord = () => run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()), 'Đã lưu bệnh án').then(load);
-  const call = () => run('call', () => post(`/doctor/visits/${id}/call`)).then(load);
+  const saveRecord = () => run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()), 'Đã lưu bệnh án').then(load).catch(() => {});
+  const call = () => run('call', () => post(`/doctor/visits/${id}/call`)).then(load).catch(() => {});
+  const saveAddendum = async () => {
+    const values = await addendumForm.validateFields();
+    await run('addendum', () => post(`/doctor/visits/${id}/addendum`, values), 'Đã thêm bản bổ sung bệnh án').catch(() => {});
+    addendumForm.resetFields();
+    setAddendumOpen(false);
+    load().catch(() => {});
+  };
   const sendLabs = async () => {
-    await run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()));
-    await run('lab', () => post(`/doctor/visits/${id}/lab-orders`, { serviceIds: labPick }), 'Đã gửi chỉ định. Bệnh nhân ra quầy lễ tân đóng phí.');
-    setLabPick([]);
-    nav('/bac-si/hang-doi');
+    try {
+      await run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()));
+      await run('lab', () => post(`/doctor/visits/${id}/lab-orders`, { serviceIds: labPick }), 'Đã gửi chỉ định. Bệnh nhân ra quầy lễ tân đóng phí.');
+      setLabPick([]);
+      nav('/bac-si/hang-doi');
+    } catch {
+      /* toast đã hiển thị trong run() */
+    }
   };
   const saveRx = async () => {
     setSaving('rx');
@@ -143,7 +161,7 @@ export default function Exam() {
         items: rows.filter((r) => r.medicineId).map(({ key, ...r }) => r),
       });
       setWarnings(r.warnings);
-      message.success(rows.length ? 'Đã lưu đơn thuốc' : 'Đã xóa đơn thuốc');
+      message.success(rows.some((x) => x.medicineId) ? 'Đã lưu đơn thuốc' : 'Đã xóa đơn thuốc');
       await load();
       setWarnings(r.warnings);
       return true;
@@ -157,21 +175,37 @@ export default function Exam() {
     }
   };
   const finish = async () => {
-    await run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()));
-    if (rows.some((r) => r.medicineId) || v.prescription) {
-      if (!(await saveRx())) return;
+    if (followUp && !fuChoice.slot) {
+      message.error('Vui lòng chọn khung giờ tái khám hoặc tắt Hẹn tái khám');
+      return;
     }
-    const r = await run('finish', () => post(`/doctor/visits/${id}/finish`, followUp && fuChoice.slot ? { followUp: { date: fuChoice.date, slot: fuChoice.slot } } : {}));
-    Modal.success({
-      title: 'Đã kết thúc khám',
-      content: (
-        <>
-          Hóa đơn cuối lượt: <b>{money(r.invoice.total)}</b>. Bệnh nhân ra quầy lễ tân thanh toán.
-          {r.followUp && <div>Đã hẹn tái khám {r.followUp.slot} ngày {fmtDate(r.followUp.date)}.</div>}
-        </>
-      ),
-    });
-    nav('/bac-si/hang-doi');
+    setFinishing(true);
+    try {
+      await run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()));
+      if (rows.some((r) => r.medicineId) || v.prescription) {
+        if (!(await saveRx())) {
+          // Đóng modal để bác sĩ thấy ngay cảnh báo & ô nhập lý do kê tiếp.
+          setFinishOpen(false);
+          return;
+        }
+      }
+      const r = await run('finish', () => post(`/doctor/visits/${id}/finish`, followUp && fuChoice.slot ? { followUp: { date: fuChoice.date, slot: fuChoice.slot } } : {}));
+      setFinishOpen(false);
+      modal.success({
+        title: 'Đã kết thúc khám',
+        content: (
+          <>
+            Hóa đơn cuối lượt: <b>{money(r.invoice.total)}</b>. Bệnh nhân ra quầy lễ tân thanh toán.
+            {r.followUp && <div>Đã hẹn tái khám {r.followUp.slot} ngày {fmtDate(r.followUp.date)}.</div>}
+          </>
+        ),
+      });
+      nav('/bac-si/hang-doi');
+    } catch {
+      /* toast đã hiển thị trong run() */
+    } finally {
+      setFinishing(false);
+    }
   };
 
   const updateRow = (key: number, patch: Partial<RxRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -192,7 +226,7 @@ export default function Exam() {
         <Space>
           {v.status === 'WAITING' && <Button type="primary" loading={saving === 'call'} onClick={call}>Gọi vào khám</Button>}
           {editable && (
-            <Popconfirm title="Đưa bệnh nhân về hàng chờ (giữ ưu tiên)?" onConfirm={() => run('', () => post(`/doctor/visits/${id}/requeue`)).then(() => nav('/bac-si/hang-doi'))}>
+            <Popconfirm title="Đưa bệnh nhân về hàng chờ (giữ ưu tiên)?" onConfirm={() => run('', () => post(`/doctor/visits/${id}/requeue`)).then(() => nav('/bac-si/hang-doi')).catch(() => {})}>
               <Button>Tạm hoãn</Button>
             </Popconfirm>
           )}
@@ -231,11 +265,22 @@ export default function Exam() {
         </Col>
 
         <Col xs={24} xl={16}>
-          <Card size="small" title="Sinh hiệu & bệnh án" style={{ marginBottom: 16 }} extra={editable && <Button icon={<SaveOutlined />} loading={saving === 'record'} onClick={saveRecord}>Lưu</Button>}>
+          <Card
+            size="small"
+            title="Sinh hiệu & bệnh án"
+            style={{ marginBottom: 16 }}
+            extra={
+              editable ? (
+                <Button icon={<SaveOutlined />} loading={saving === 'record'} onClick={saveRecord}>Lưu</Button>
+              ) : v.record?.locked ? (
+                <Button size="small" icon={<PlusOutlined />} onClick={() => setAddendumOpen(true)}>Thêm bản bổ sung</Button>
+              ) : null
+            }
+          >
             {editable ? (
               <Form form={recordForm} layout="vertical">
                 <Row gutter={12}>
-                  <Col xs={12} md={6}><Form.Item name="pulse" label="Mạch (lần/phút)"><InputNumber min={20} max={250} style={{ width: '100%' }} /></Form.Item></Col>
+                  <Col xs={12} md={6}><Form.Item name="pulse" label="Mạch (lần/phút)"><InputNumber min={20} max={250} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
                   <Col xs={12} md={6}><Form.Item name="temperature" label="Nhiệt độ (°C)"><InputNumber min={34} max={43} step={0.1} style={{ width: '100%' }} /></Form.Item></Col>
                   <Col xs={12} md={6}><Form.Item name="bloodPressure" label="Huyết áp (mmHg)"><Input placeholder="120/80" /></Form.Item></Col>
                   <Col xs={12} md={6}><Form.Item name="weight" label="Cân nặng (kg)"><InputNumber min={1} max={300} step={0.1} style={{ width: '100%' }} /></Form.Item></Col>
@@ -323,7 +368,7 @@ export default function Exam() {
                               placeholder="Chọn thuốc"
                               value={r.medicineId}
                               optionFilterProp="label"
-                              onChange={(medicineId) => updateRow(r.key, { medicineId })}
+                              onChange={(medicineId) => { updateRow(r.key, { medicineId }); setWarnings([]); }}
                               options={medicines.map((x) => ({ value: x.id, label: `${x.name} ${x.strength ?? ''} (${x.activeIngredient})` }))}
                             />
                             {m && (
@@ -353,16 +398,16 @@ export default function Exam() {
                         const whole = m?.doseUnit && m.doseUnit !== 'ml'; // nhát xịt, giọt: số nguyên
                         return (
                           <>
-                            <InputNumber min={whole ? 1 : 0.25} step={whole ? 1 : 0.5} precision={whole ? 0 : undefined} value={r.dosePerTime} onChange={(x) => updateRow(r.key, { dosePerTime: Number(x) })} style={{ width: '100%' }} />
+                            <InputNumber min={whole ? 1 : 0.25} step={whole ? 1 : 0.5} precision={whole ? 0 : undefined} value={r.dosePerTime} onChange={(x) => { if (x != null) updateRow(r.key, { dosePerTime: Number(x) }); }} style={{ width: '100%' }} />
                             {doseUnit && <div style={{ fontSize: 12, marginTop: 2, color: '#888' }}>{doseUnit}/lần</div>}
                           </>
                         );
                       },
                     },
-                    { title: 'Lần/ngày', width: 90, render: (_, r) => <InputNumber min={1} max={6} value={r.timesPerDay} onChange={(x) => updateRow(r.key, { timesPerDay: Number(x) })} style={{ width: '100%' }} /> },
-                    { title: 'Số ngày', width: 90, render: (_, r) => <InputNumber min={1} max={90} value={r.days} onChange={(x) => updateRow(r.key, { days: Number(x) })} style={{ width: '100%' }} /> },
+                    { title: 'Lần/ngày', width: 90, render: (_, r) => <InputNumber min={1} max={6} precision={0} value={r.timesPerDay} onChange={(x) => { if (x != null) updateRow(r.key, { timesPerDay: Number(x) }); }} style={{ width: '100%' }} /> },
+                    { title: 'Số ngày', width: 90, render: (_, r) => <InputNumber min={1} max={90} precision={0} value={r.days} onChange={(x) => { if (x != null) updateRow(r.key, { days: Number(x) }); }} style={{ width: '100%' }} /> },
                     { title: 'Cách dùng', render: (_, r) => <Input placeholder="Uống sau ăn" value={r.usage} onChange={(e) => updateRow(r.key, { usage: e.target.value })} /> },
-                    { title: '', width: 40, render: (_, r) => <Button type="text" danger icon={<DeleteOutlined />} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} /> },
+                    { title: '', width: 40, render: (_, r) => <Button type="text" danger icon={<DeleteOutlined />} onClick={() => { setRows((rs) => rs.filter((x) => x.key !== r.key)); setWarnings([]); }} /> },
                   ]}
                 />
                 <Button type="dashed" icon={<PlusOutlined />} block style={{ margin: '8px 0' }} onClick={() => setRows((rs) => [...rs, { key: Date.now(), dosePerTime: 1, timesPerDay: 2, days: 5 }])}>
@@ -382,7 +427,7 @@ export default function Exam() {
         </Col>
       </Row>
 
-      <Modal open={finishOpen} title="Kết thúc khám" okText="Kết thúc khám" onOk={finish} confirmLoading={saving === 'finish'} onCancel={() => setFinishOpen(false)} width={720} destroyOnHidden>
+      <Modal open={finishOpen} title="Kết thúc khám" okText="Kết thúc khám" onOk={finish} confirmLoading={finishing} onCancel={() => setFinishOpen(false)} width={720} destroyOnHidden>
         <List size="small" bordered style={{ marginBottom: 16 }}>
           <List.Item>Chẩn đoán: <b>{recordForm.getFieldValue('diagnosis') || <Typography.Text type="danger">chưa có — bắt buộc</Typography.Text>}</b></List.Item>
           <List.Item>Đơn thuốc: {rows.filter((r) => r.medicineId).length} thuốc</List.Item>
@@ -391,6 +436,24 @@ export default function Exam() {
           <Switch checked={followUp} onChange={setFollowUp} /> Hẹn tái khám
         </Space>
         {followUp && <SlotPicker fixedDoctorId={v.doctorId} value={fuChoice} onChange={setFuChoice} />}
+      </Modal>
+      <Modal
+        open={addendumOpen}
+        title="Bổ sung bệnh án sau khi khóa"
+        okText="Lưu bổ sung"
+        onOk={saveAddendum}
+        confirmLoading={saving === 'addendum'}
+        onCancel={() => { setAddendumOpen(false); addendumForm.resetFields(); }}
+        destroyOnHidden
+      >
+        <Form form={addendumForm} layout="vertical">
+          <Form.Item name="reason" label="Lý do bổ sung" rules={[{ required: true, message: 'Nhập lý do bổ sung' }]}>
+            <Input placeholder="Ví dụ: Cập nhật ghi chú theo kết quả xét nghiệm gửi muộn" />
+          </Form.Item>
+          <Form.Item name="text" label="Nội dung bổ sung" rules={[{ required: true, message: 'Nhập nội dung bổ sung' }]}>
+            <Input.TextArea rows={4} />
+          </Form.Item>
+        </Form>
       </Modal>
     </>
   );

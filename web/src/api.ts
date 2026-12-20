@@ -59,11 +59,13 @@ async function refresh(): Promise<string | null> {
   }
 }
 
+const NO_REFRESH = ['/auth/login', '/auth/refresh', '/auth/register', '/auth/otp', '/auth/boot'];
+
 api.interceptors.response.use(
   (r) => r,
   async (error: AxiosError) => {
     const original: any = error.config;
-    if (error.response?.status === 401 && !original._retry && !original.url?.startsWith('/auth/')) {
+    if (error.response?.status === 401 && !original._retry && !NO_REFRESH.some((p) => original.url?.startsWith(p))) {
       original._retry = true;
       refreshing ??= refresh().finally(() => (refreshing = null));
       const token = await refreshing;
@@ -92,8 +94,16 @@ export const post = <T = any>(url: string, body?: any) => api.post<T>(url, body)
 export const put = <T = any>(url: string, body?: any) => api.put<T>(url, body).then((r) => r.data);
 export const del = <T = any>(url: string) => api.delete<T>(url).then((r) => r.data);
 
-/** Mở tệp cần đăng nhập (kết quả cận lâm sàng) trong tab mới. */
+/** Mở tệp cần đăng nhập (kết quả cận lâm sàng) trong tab mới; tự thu hồi Blob URL tránh rò rỉ bộ nhớ. */
 export async function openProtectedFile(url: string) {
   const r = await api.get(url, { responseType: 'blob' });
-  window.open(URL.createObjectURL(r.data), '_blank');
+  const objectUrl = URL.createObjectURL(r.data);
+  const win = window.open(objectUrl, '_blank');
+  if (!win) {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = url.split('/').pop() || 'ket-qua';
+    a.click();
+  }
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { VisitStatus } from '../common/constants';
 import { dateOnly, todayStr } from '../common/util';
@@ -29,8 +30,8 @@ export class QueueService {
     return { ahead: before.length, priorityAhead: before.filter((x) => x.priority < v.priority && x.queueNo > v.queueNo).length };
   }
 
-  async nextQueueNo(roomId: number, date = todayStr()) {
-    const agg = await this.prisma.visit.aggregate({ where: { roomId, date: dateOnly(date) }, _max: { queueNo: true } });
+  async nextQueueNo(roomId: number, date = todayStr(), db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    const agg = await db.visit.aggregate({ where: { roomId, date: dateOnly(date) }, _max: { queueNo: true } });
     return (agg._max.queueNo ?? 0) + 1;
   }
 }

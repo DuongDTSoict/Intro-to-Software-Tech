@@ -29,11 +29,11 @@ export class AppointmentService implements OnModuleInit {
   }
 
   /** Khung giờ 15 phút sinh ra từ lịch làm việc của bác sĩ (QT2), trừ giờ đã có người đặt. */
-  async slots(doctorId: number, date: string) {
+  async slots(doctorId: number, date: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
     const day = dateOnly(date);
     const [schedules, booked] = await Promise.all([
-      this.prisma.workSchedule.findMany({ where: { staffId: doctorId, date: day }, orderBy: { startTime: 'asc' } }),
-      this.prisma.appointment.findMany({
+      db.workSchedule.findMany({ where: { staffId: doctorId, date: day }, orderBy: { startTime: 'asc' } }),
+      db.appointment.findMany({
         where: { doctorId, date: day, status: { not: ApptStatus.CANCELLED } },
         select: { slot: true },
       }),
@@ -50,20 +50,24 @@ export class AppointmentService implements OnModuleInit {
     return result;
   }
 
-  async book(user: AuthUser, input: { patientId: number; doctorId: number; date: string; slot: string; reason?: string }, silent = false) {
+  /** Tạo lịch hẹn bên trong một transaction hoặc PrismaClient; không ghi audit/email (gọi afterBooked sau khi commit). */
+  async bookTx(tx: Prisma.TransactionClient | PrismaService, user: AuthUser, input: { patientId: number; doctorId: number; date: string; slot: string; reason?: string }) {
     const { patientId, doctorId, date, slot } = input;
-    if (user.role === Role.PATIENT) await this.assertOwnsPatient(user, patientId);
+    if (user.role === Role.PATIENT) {
+      const p = await tx.patient.findUnique({ where: { id: patientId } });
+      if (!p || p.accountId !== user.accountId) throw new ForbiddenException('Bạn không có quyền với hồ sơ này');
+    }
 
-    const doctor = await this.prisma.staff.findUnique({ where: { id: doctorId } });
+    const doctor = await tx.staff.findUnique({ where: { id: doctorId } });
     if (!doctor || !doctor.active || doctor.doctorType !== 'EXAM') throw new BadRequestException('Bác sĩ không hợp lệ');
 
-    const all = await this.slots(doctorId, date);
+    const all = await this.slots(doctorId, date, tx);
     const s = all.find((x) => x.slot === slot);
     if (!s) throw new BadRequestException('Bác sĩ không làm việc vào khung giờ này');
     if (slotDateTime(date, slot) <= new Date()) throw new BadRequestException('Khung giờ đã qua');
 
     // Quy tắc 2: một hồ sơ chỉ có một lịch chưa khám cho mỗi chuyên khoa trong một ngày.
-    const dup = await this.prisma.appointment.findFirst({
+    const dup = await tx.appointment.findFirst({
       where: {
         patientId,
         date: dateOnly(date),
@@ -75,19 +79,27 @@ export class AppointmentService implements OnModuleInit {
 
     try {
       // Quy tắc 1: chỉ mục duy nhất (bác sĩ, ngày, khung giờ) quyết định ai đặt được.
-      const appt = await this.prisma.appointment.create({
+      return await tx.appointment.create({
         data: { patientId, doctorId, date: dateOnly(date), slot, reason: input.reason },
         include: { doctor: { include: { specialty: true } }, patient: true },
       });
-      await this.audit.log(user, 'CREATE', 'Appointment', appt.id, undefined, { patientId, doctorId, date, slot });
-      if (!silent) void this.notify.booked(appt.id).catch(() => undefined);
-      return appt;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw new ConflictException('Khung giờ này vừa có người đặt. Vui lòng chọn giờ khác.');
       }
       throw e;
     }
+  }
+
+  async afterBooked(user: AuthUser, apptId: number, payload: { patientId: number; doctorId: number; date: string; slot: string }, kind: 'BOOKED' | 'RESCHEDULED' = 'BOOKED', silent = false) {
+    await this.audit.log(user, kind === 'RESCHEDULED' ? 'RESCHEDULE' : 'CREATE', 'Appointment', apptId, undefined, payload);
+    if (!silent) void this.notify.booked(apptId, kind).catch(() => undefined);
+  }
+
+  async book(user: AuthUser, input: { patientId: number; doctorId: number; date: string; slot: string; reason?: string }, silent = false) {
+    const appt = await this.bookTx(this.prisma, user, input);
+    await this.afterBooked(user, appt.id, { patientId: input.patientId, doctorId: input.doctorId, date: input.date, slot: input.slot }, 'BOOKED', silent);
+    return appt;
   }
 
   async cancel(user: AuthUser, id: number, reason: string) {
@@ -112,22 +124,20 @@ export class AppointmentService implements OnModuleInit {
     return updated;
   }
 
-  /** LT2: đổi giờ = đặt lịch mới rồi hủy lịch cũ, trong cùng một giao dịch. */
+  /** LT2: đổi giờ = hủy lịch cũ và đặt lịch mới trong CÙNG một giao dịch để không bao giờ mất lịch cũ khi lỗi. */
   async reschedule(user: AuthUser, id: number, input: { doctorId: number; date: string; slot: string }) {
-    const appt = await this.prisma.appointment.findUnique({ where: { id } });
-    if (!appt || appt.status !== ApptStatus.BOOKED) throw new BadRequestException('Chỉ đổi được lịch đang ở trạng thái đã đặt');
-    await this.prisma.appointment.update({
-      where: { id },
-      data: { status: ApptStatus.CANCELLED, cancelReason: `Đổi sang ${input.date} ${input.slot}` },
+    const fresh = await this.prisma.$transaction(async (tx) => {
+      const appt = await tx.appointment.findUnique({ where: { id } });
+      if (!appt || appt.status !== ApptStatus.BOOKED) throw new BadRequestException('Chỉ đổi được lịch đang ở trạng thái đã đặt');
+      const cancelled = await tx.appointment.updateMany({
+        where: { id, status: ApptStatus.BOOKED },
+        data: { status: ApptStatus.CANCELLED, cancelReason: `Đổi sang ${input.date} ${input.slot}` },
+      });
+      if (cancelled.count === 0) throw new BadRequestException('Chỉ đổi được lịch đang ở trạng thái đã đặt');
+      return this.bookTx(tx, user, { patientId: appt.patientId, reason: appt.reason ?? undefined, ...input });
     });
-    try {
-      const fresh = await this.book(user, { patientId: appt.patientId, reason: appt.reason ?? undefined, ...input }, true);
-      void this.notify.booked(fresh.id, 'RESCHEDULED').catch(() => undefined);
-      return fresh;
-    } catch (e) {
-      await this.prisma.appointment.update({ where: { id }, data: { status: ApptStatus.BOOKED, cancelReason: null } });
-      throw e;
-    }
+    await this.afterBooked(user, fresh.id, { patientId: fresh.patientId, doctorId: input.doctorId, date: input.date, slot: input.slot }, 'RESCHEDULED', false);
+    return fresh;
   }
 
   async assertOwnsPatient(user: AuthUser, patientId: number) {

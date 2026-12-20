@@ -6,7 +6,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { InvoiceStatus, Role, VisitStatus } from '../common/constants';
-import { dateOnly, dateToStr, required, todayStr, toMinutes } from '../common/util';
+import { dateOnly, dateToStr, localDayEndExclusive, localDayStart, nonNegInt, required, todayStr, toMinutes } from '../common/util';
 import { BillingService, invoiceInclude } from './billing.service';
 
 const STAFF_ROLES: string[] = [Role.RECEPTIONIST, Role.DOCTOR, Role.PHARMACIST, Role.ADMIN];
@@ -55,6 +55,12 @@ export class AdminController {
     const before = await this.prisma.staff.findUniqueOrThrow({ where: { id }, include: { account: true } });
     const role = body.role ?? before.account.role;
     if (!STAFF_ROLES.includes(role)) throw new BadRequestException('Vai trò không hợp lệ');
+    if (before.accountId === user.accountId && role !== Role.ADMIN) {
+      throw new BadRequestException('Không thể tự hạ quyền quản trị của chính mình');
+    }
+    if (body.password && String(body.password).length < 6) {
+      throw new BadRequestException('Mật khẩu tối thiểu 6 ký tự');
+    }
     const s = await this.prisma.staff.update({
       where: { id },
       data: {
@@ -175,8 +181,8 @@ export class AdminController {
         strength: body.strength || null,
         unit: required(body.unit, 'Nhập đơn vị'),
         ...doseFields(body),
-        price: Number(body.price) || 0,
-        minStock: Number(body.minStock) || 0,
+        price: nonNegInt(body.price ?? 0, 'Giá bán'),
+        minStock: nonNegInt(body.minStock ?? 0, 'Tồn tối thiểu'),
       },
     });
   }
@@ -191,9 +197,9 @@ export class AdminController {
         activeIngredient: body.activeIngredient,
         strength: body.strength,
         unit: body.unit,
-        ...doseFields(body),
-        price: body.price === undefined ? undefined : Number(body.price),
-        minStock: body.minStock === undefined ? undefined : Number(body.minStock),
+        ...doseFields(body, before),
+        price: body.price === undefined ? undefined : nonNegInt(body.price, 'Giá bán'),
+        minStock: body.minStock === undefined ? undefined : nonNegInt(body.minStock, 'Tồn tối thiểu'),
         active: body.active,
       },
     });
@@ -209,7 +215,7 @@ export class AdminController {
 
   @Post('services')
   createService(@Body() body: any) {
-    const price = Number(body.price) || 0;
+    const price = nonNegInt(body.price ?? 0, 'Giá dịch vụ');
     return this.prisma.service.create({
       data: {
         name: required(body.name, 'Nhập tên dịch vụ'),
@@ -226,7 +232,7 @@ export class AdminController {
   async updateService(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: any) {
     const before = await this.prisma.service.findUniqueOrThrow({ where: { id } });
     const history = JSON.parse(before.priceHistory ?? '[]');
-    const price = body.price === undefined ? before.price : Number(body.price);
+    const price = body.price === undefined ? before.price : nonNegInt(body.price, 'Giá dịch vụ');
     if (price !== before.price) history.push({ price, from: new Date() });
     const s = await this.prisma.service.update({
       where: { id },
@@ -249,11 +255,13 @@ export class AdminController {
   async stats(@Query('from') from?: string, @Query('to') to?: string) {
     const end = dateOnly(to ?? todayStr());
     const start = from ? dateOnly(from) : new Date(end.getTime() - 29 * 86400_000);
-    const endNext = new Date(end.getTime() + 86400_000);
+    const fromStr = dateToStr(start);
+    const toStr = dateToStr(end);
 
     const [invoices, visits, patients, doctors] = await Promise.all([
       this.prisma.invoice.findMany({
-        where: { status: InvoiceStatus.PAID, paidAt: { gte: start, lt: endNext } },
+        // Lọc paidAt theo giờ cục bộ của máy chủ để khớp 100% với gom nhóm todayStr(inv.paidAt!).
+        where: { status: InvoiceStatus.PAID, paidAt: { gte: localDayStart(fromStr), lt: localDayEndExclusive(toStr) } },
         include: { items: true, visit: { select: { doctor: { select: { fullName: true } } } } },
       }),
       this.prisma.visit.findMany({ where: { date: { gte: start, lte: end }, status: { not: VisitStatus.CANCELLED } }, select: { date: true, patientId: true } }),
@@ -387,11 +395,14 @@ export class AdminController {
   }
 }
 
-/** Đơn vị liều và số liều/đơn vị bán: chỉ có nghĩa khi đi cùng nhau, nhập thiếu một trong hai thì coi như thuốc một liều/đơn vị. */
-function doseFields(body: any): { doseUnit?: string | null; dosesPerUnit?: number | null } {
+/** Đơn vị liều và số liều/đơn vị bán: giữ nguyên trường không truyền khi partial update; kiểm tra số hữu hạn dương. */
+function doseFields(body: any, existing?: { doseUnit: string | null; dosesPerUnit: number | null }): { doseUnit?: string | null; dosesPerUnit?: number | null } {
   if (body.doseUnit === undefined && body.dosesPerUnit === undefined) return {};
-  const unit = typeof body.doseUnit === 'string' ? body.doseUnit.trim() : '';
-  const per = Number(body.dosesPerUnit);
-  if (!unit || !(per > 0)) return { doseUnit: null, dosesPerUnit: null };
+  const rawUnit = body.doseUnit !== undefined ? body.doseUnit : existing?.doseUnit;
+  const rawPer = body.dosesPerUnit !== undefined ? body.dosesPerUnit : existing?.dosesPerUnit;
+  const unit = typeof rawUnit === 'string' ? rawUnit.trim() : '';
+  if (!unit) return { doseUnit: null, dosesPerUnit: null };
+  const per = Number(rawPer);
+  if (!Number.isFinite(per) || per <= 0) throw new BadRequestException('Số liều trong 1 đơn vị bán phải là số dương hợp lệ');
   return { doseUnit: unit, dosesPerUnit: per };
 }

@@ -261,6 +261,7 @@ function MoveModal({ visit, rooms, onClose, onDone }: { visit: any; rooms: any[]
   }, [visit]);
   useEffect(() => {
     if (room) get('/catalog/doctors', { specialtyId: room.specialtyId }).then(setDoctors);
+    else setDoctors([]);
   }, [room]);
   const save = async () => {
     try {
@@ -275,7 +276,7 @@ function MoveModal({ visit, rooms, onClose, onDone }: { visit: any; rooms: any[]
   return (
     <Modal open={!!visit} title={`Đổi phòng · ${visit?.patient.fullName}`} onOk={save} onCancel={onClose} okText="Đổi" okButtonProps={{ disabled: !roomId }}>
       <Space direction="vertical" style={{ width: '100%' }}>
-        <Select placeholder="Phòng mới" style={{ width: '100%' }} value={roomId} onChange={setRoomId} options={rooms.filter((r) => r.type === 'EXAM' && r.status === 'ACTIVE').map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }))} />
+        <Select placeholder="Phòng mới" style={{ width: '100%' }} value={roomId} onChange={(v) => { setRoomId(v); setDoctorId(undefined); }} options={rooms.filter((r) => r.type === 'EXAM' && r.status === 'ACTIVE').map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }))} />
         <Select placeholder="Bác sĩ (giữ nguyên nếu bỏ trống)" allowClear style={{ width: '100%' }} value={doctorId} onChange={setDoctorId} options={doctors.map((d) => ({ value: d.id, label: d.fullName }))} />
         <Typography.Text type="secondary">Bệnh nhân nhận số thứ tự mới ở phòng mới.</Typography.Text>
       </Space>

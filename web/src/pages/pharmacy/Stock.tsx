@@ -187,7 +187,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
             </Form.Item>
           </Space.Compact>
           <Space.Compact block>
-            <Form.Item name="quantity" label="Số lượng" rules={[{ required: true }]} style={{ flex: 1 }}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+            <Form.Item name="quantity" label="Số lượng" rules={[{ required: true }]} style={{ flex: 1 }}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
             <Form.Item name="importPrice" label="Giá nhập (đ)" rules={[{ required: true }]} style={{ flex: 1 }}><MoneyInput step={100} /></Form.Item>
           </Space.Compact>
           <Form.Item name="supplier" label="Nhà cung cấp"><Input /></Form.Item>
@@ -195,7 +195,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
       </Modal>
       <Modal open={!!adjusting} title={`Kiểm kê lô ${adjusting?.lotNo} · ${adjusting?.medicine?.name}`} okText="Lưu" onOk={doAdjust} onCancel={() => setAdjusting(null)}>
         <Form form={adjustForm} layout="vertical">
-          <Form.Item name="quantity" label="Số lượng thực tế" rules={[{ required: true }]}><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="quantity" label="Số lượng thực tế" rules={[{ required: true }]}><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="reason" label="Lý do điều chỉnh" rules={[{ required: true, message: 'Nhập lý do' }]}><Input /></Form.Item>
         </Form>
       </Modal>

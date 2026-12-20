@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Empty, List, Popconfirm, Row, Segmented, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
-import { ageText, fmtDate, fmtDateTime, genderText, useInterval } from '../../format';
+import { ageText, fmtDate, fmtDateTime, genderText, rxUsageText, useInterval } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
 
@@ -93,8 +93,8 @@ export default function Dispense() {
                     ? [{ title: 'Đã soạn', width: 70, render: (_: any, i: any) => <Checkbox checked={checked.includes(i.id)} onChange={(e) => setChecked((c) => (e.target.checked ? [...c, i.id] : c.filter((x) => x !== i.id)))} /> }]
                     : []),
                   { title: 'Thuốc', render: (_: any, i: any) => <><b>{i.medicine.name} {i.medicine.strength}</b><div className="muted">{i.medicine.activeIngredient}</div></> },
-                  { title: 'Số lượng phát', render: (_: any, i: any) => <b>{i.clinicQuantity} {i.medicine.unit}</b> },
-                  { title: 'Cách dùng', render: (_: any, i: any) => `${i.usage} · ${i.days} ngày` },
+                  { title: 'Số lượng phát', render: (_: any, i: any) => (!i.purchased || i.clinicQuantity === 0 ? <Tag>Không mua tại PK</Tag> : <b>{i.clinicQuantity} {i.medicine.unit}</b>) },
+                  { title: 'Cách dùng', render: (_: any, i: any) => rxUsageText(i) },
                   { title: 'Ghi chú', render: (_: any, i: any) => <>{i.outsideQuantity > 0 && <Tag color="orange">mua ngoài {i.outsideQuantity}</Tag>}{i.overrideReason && <Tag color="gold" title={i.overrideReason}>BS đã ghi lý do cảnh báo</Tag>}</> },
                 ]}
               />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Alert, Modal, Result, Spin, Statistic, Button, Card, Checkbox, Col, Descriptions, Empty, List, Popconfirm, Row, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { DollarOutlined, ExportOutlined, PrinterOutlined, QrcodeOutlined, ReloadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
@@ -17,6 +17,7 @@ export default function Billing() {
   const [selectedId, setSelectedId] = useState<number>();
   const [printing, setPrinting] = useState<any>(null);
   const [vnpay, setVnpay] = useState<any>(null);
+  const [discountDraft, setDiscountDraft] = useState<number>(0);
 
   const load = useCallback(() => {
     get('/reception/invoices', { status: 'PENDING' }).then(setPending);
@@ -29,14 +30,31 @@ export default function Billing() {
   useInterval(load, 60000);
 
   const selected = pending?.find((i) => i.id === selectedId) ?? pending?.[0];
+  useEffect(() => {
+    setDiscountDraft(selected?.discount ?? 0);
+  }, [selected?.id, selected?.discount]);
+
   const replace = (inv: any) => {
     setPending((list) => list?.map((x) => (x.visitId === inv.visitId && x.type === inv.type ? inv : x)));
     setSelectedId(inv.id);
   };
 
+  const commitDiscount = async (nextValue?: number) => {
+    if (!selected) return null;
+    const raw = nextValue ?? discountDraft;
+    const v = Math.max(0, Math.min(selected.total, Number(raw) || 0));
+    setDiscountDraft(v);
+    if (v === selected.discount) return selected;
+    const updated = await post(`/reception/invoices/${selected.id}/discount`, { discount: v });
+    replace(updated);
+    return updated;
+  };
+
   const pay = async () => {
     try {
-      const inv = await post(`/reception/invoices/${selected.id}/pay-cash`);
+      const current = await commitDiscount();
+      if (!current) return;
+      const inv = await post(`/reception/invoices/${current.id}/pay-cash`);
       message.success('Đã thu tiền');
       setPrinting(inv);
       load();
@@ -44,16 +62,17 @@ export default function Billing() {
       message.error(errorMessage(e));
     }
   };
-  const togglePurchase = async (itemIds: number[]) => {
+  const openVnpay = async () => {
     try {
-      replace(await post(`/reception/invoices/${selected.id}/purchase`, { itemIds }));
+      const current = await commitDiscount();
+      if (current) setVnpay(current);
     } catch (e) {
       message.error(errorMessage(e));
     }
   };
-  const setDiscount = async (discount: number) => {
+  const togglePurchase = async (itemIds: number[]) => {
     try {
-      replace(await post(`/reception/invoices/${selected.id}/discount`, { discount }));
+      replace(await post(`/reception/invoices/${selected.id}/purchase`, { itemIds }));
     } catch (e) {
       message.error(errorMessage(e));
     }
@@ -131,7 +150,7 @@ export default function Billing() {
                             </Space>
                           </Checkbox.Group>
                           <div style={{ marginTop: 8 }}>
-                            <Button size="small" onClick={() => togglePurchase(rxItems.map((i: any) => i.id))}>Mua tất cả</Button>{' '}
+                            <Button size="small" onClick={() => togglePurchase(rxItems.filter((i: any) => i.clinicQuantity > 0).map((i: any) => i.id))}>Mua tất cả</Button>{' '}
                             <Button size="small" onClick={() => togglePurchase([])}>Không mua thuốc</Button>
                           </div>
                         </Card>
@@ -156,12 +175,21 @@ export default function Billing() {
                             <Table.Summary.Row>
                               <Table.Summary.Cell index={0} colSpan={3} align="right">Giảm giá</Table.Summary.Cell>
                               <Table.Summary.Cell index={1} align="right">
-                                <MoneyInput key={selected.id} size="small" max={selected.total} step={10000} defaultValue={selected.discount} onBlur={(e) => { const v = Math.min(selected.total, Number(e.target.value.replace(/\D/g, '')) || 0); if (v !== selected.discount) setDiscount(v); }} style={{ width: 140 }} />
+                                <MoneyInput
+                                  key={selected.id}
+                                  size="small"
+                                  max={selected.total}
+                                  step={10000}
+                                  value={discountDraft}
+                                  onChange={(v) => setDiscountDraft(Math.min(selected.total, Number(v) || 0))}
+                                  onBlur={() => { commitDiscount().catch((e) => message.error(errorMessage(e))); }}
+                                  style={{ width: 140 }}
+                                />
                               </Table.Summary.Cell>
                             </Table.Summary.Row>
                             <Table.Summary.Row>
                               <Table.Summary.Cell index={0} colSpan={3} align="right"><b>Phải thu</b></Table.Summary.Cell>
-                              <Table.Summary.Cell index={1} align="right"><b style={{ fontSize: 18, color: '#0f766e' }}>{money(selected.total - selected.discount)}</b></Table.Summary.Cell>
+                              <Table.Summary.Cell index={1} align="right"><b style={{ fontSize: 18, color: '#0f766e' }}>{money(Math.max(0, selected.total - discountDraft))}</b></Table.Summary.Cell>
                             </Table.Summary.Row>
                           </>
                         )}
@@ -172,10 +200,10 @@ export default function Billing() {
                             <Button danger>Hủy chỉ định</Button>
                           </Popconfirm>
                         )}
-                        <Button icon={<QrcodeOutlined />} size="large" onClick={() => setVnpay(selected)}>
+                        <Button icon={<QrcodeOutlined />} size="large" onClick={openVnpay}>
                           Thanh toán VNPAY
                         </Button>
-                        <Popconfirm title={`Xác nhận đã nhận ${money(selected.total - selected.discount)} tiền mặt?`} onConfirm={pay}>
+                        <Popconfirm title={`Xác nhận đã nhận ${money(Math.max(0, selected.total - discountDraft))} tiền mặt?`} onConfirm={pay}>
                           <Button type="primary" size="large" icon={<DollarOutlined />}>
                             Thu tiền mặt
                           </Button>
@@ -242,10 +270,13 @@ export default function Billing() {
  * hóa đơn chỉ chuyển "đã thu" khi máy chủ nhận IPN hợp lệ. Màn hình này chờ tín hiệu đó.
  */
 function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () => void; onPaid: () => void }) {
+  const { message } = App.useApp();
   const [link, setLink] = useState<{ url: string; txnRef: string; amount: number; expiresAt: string; mock: boolean }>();
   const [error, setError] = useState<string>();
   const [state, setState] = useState<string>('PENDING');
   const [left, setLeft] = useState(0);
+  const paidCalled = useRef(false);
+  const checking = useRef(false);
 
   const create = useCallback(async () => {
     setError(undefined);
@@ -261,13 +292,22 @@ function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () =>
   }, [create]);
 
   const check = useCallback(async () => {
-    if (!link) return;
+    if (!link || checking.current || paidCalled.current) return;
+    checking.current = true;
     try {
       const st = await get('/payments/vnpay/status', { txnRef: link.txnRef });
-      if (st.invoiceStatus === 'PAID') onPaid();
-      else setState(st.status);
+      if (st.invoiceStatus === 'PAID') {
+        if (!paidCalled.current) {
+          paidCalled.current = true;
+          onPaid();
+        }
+      } else {
+        setState(st.status);
+      }
     } catch {
       /* bỏ qua, thử lại lần sau */
+    } finally {
+      checking.current = false;
     }
   }, [link, onPaid]);
   useLive(['billing'], check);
@@ -303,7 +343,19 @@ function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () =>
             <Button type="primary" size="large" icon={<ExportOutlined />} href={link.url} target="_blank" disabled={expired || state === 'FAILED'}>
               Mở trang thanh toán
             </Button>
-            <Button onClick={() => navigator.clipboard?.writeText(link.url)}>Sao chép đường dẫn</Button>
+            <Button
+              onClick={async () => {
+                try {
+                  if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+                  await navigator.clipboard.writeText(link.url);
+                  message.success('Đã sao chép đường dẫn thanh toán');
+                } catch {
+                  message.error('Không sao chép được, hãy copy thủ công');
+                }
+              }}
+            >
+              Sao chép đường dẫn
+            </Button>
             {(expired || state === 'FAILED') && <Button onClick={create}>Tạo đường dẫn mới</Button>}
           </Space>
           {!expired && state !== 'FAILED' && (

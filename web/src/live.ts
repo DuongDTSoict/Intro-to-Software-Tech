@@ -28,7 +28,8 @@ function ensureSocket() {
   socket.on('disconnect', () => statusListeners.forEach((l) => l(false)));
 }
 window.addEventListener('clinic-session', () => {
-  if (listeners.size) ensureSocket();
+  // Luôn ngắt socket khi đăng xuất (dù trang hiện tại không gắn useLive), hoặc nối lại khi có token mới.
+  if (!session.get()?.accessToken || socket || listeners.size || statusListeners.size) ensureSocket();
 });
 
 export function useLive(areas: string[], onChange: () => void) {

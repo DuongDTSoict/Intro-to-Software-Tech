@@ -8,6 +8,7 @@ import { fmtDate } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 import PatientSelect from '../../components/PatientSelect';
 import SlotPicker, { Choice } from '../../components/SlotPicker';
+import { useLive } from '../../live';
 
 /** LT2 Quản lý lịch hẹn: xem theo ngày và bác sĩ; đặt hộ, đổi giờ, hủy. */
 export default function ReceptionAppointments() {
@@ -24,14 +25,19 @@ export default function ReceptionAppointments() {
 
   const load = useCallback(() => {
     setRows(undefined);
-    get('/reception/appointments', { date: date.format('YYYY-MM-DD'), doctorId }).then(setRows);
-    get('/reception/appointments-affected').then(setAffected);
-  }, [date, doctorId]);
+    get('/reception/appointments', { date: date.format('YYYY-MM-DD'), doctorId })
+      .then(setRows)
+      .catch((e) => { message.error(errorMessage(e)); setRows([]); });
+    get('/reception/appointments-affected')
+      .then(setAffected)
+      .catch(() => setAffected([]));
+  }, [date, doctorId, message]);
   useEffect(() => {
     load();
   }, [load]);
+  useLive(['appointments'], load);
   useEffect(() => {
-    get('/catalog/doctors').then(setDoctors);
+    get('/catalog/doctors').then(setDoctors).catch(() => {});
   }, []);
 
   const cancel = async () => {
@@ -97,7 +103,7 @@ export default function ReceptionAppointments() {
       />
       <BookModal open={booking} onClose={() => setBooking(false)} onDone={load} />
       <RescheduleModal appt={moving} onClose={() => setMoving(null)} onDone={load} />
-      <Modal open={!!cancelling} title="Hủy lịch hẹn" okText="Xác nhận hủy" okButtonProps={{ danger: true, disabled: !reason.trim() }} onOk={cancel} onCancel={() => setCancelling(null)}>
+      <Modal open={!!cancelling} title="Hủy lịch hẹn" okText="Xác nhận hủy" okButtonProps={{ danger: true, disabled: !reason.trim() }} onOk={cancel} onCancel={() => { setCancelling(null); setReason(''); }}>
         <p>
           {cancelling?.patient.fullName} · {cancelling?.slot} {fmtDate(cancelling?.date)}
         </p>
@@ -128,7 +134,10 @@ function BookModal({ open, onClose, onDone }: { open: boolean; onClose: () => vo
       onClose();
     } catch (e: any) {
       message.error(errorMessage(e));
-      if (e.response?.status === 409) setReloadKey((k) => k + 1);
+      if (e.response?.status === 409) {
+        setChoice((c) => ({ ...c, slot: undefined }));
+        setReloadKey((k) => k + 1);
+      }
     }
   };
   return (
@@ -157,7 +166,10 @@ function RescheduleModal({ appt, onClose, onDone }: { appt: any; onClose: () => 
       onClose();
     } catch (e: any) {
       message.error(errorMessage(e));
-      if (e.response?.status === 409) setReloadKey((k) => k + 1);
+      if (e.response?.status === 409) {
+        setChoice((c) => ({ ...c, slot: undefined }));
+        setReloadKey((k) => k + 1);
+      }
     }
   };
   return (

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Col, DatePicker, Row, Segmented, Space, Statistic, Table } from 'antd';
+import { App, Button, Card, Col, DatePicker, Row, Segmented, Space, Statistic, Table } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
-import { get, api } from '../../api';
+import { errorMessage, get, api } from '../../api';
 import { fmtDate, money } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 import ColumnChart from '../../components/ColumnChart';
@@ -12,22 +12,27 @@ const KIND: Record<string, string> = { EXAM: 'Khám', LAB: 'Cận lâm sàng', M
 /** Xuất CSV (mở được bằng Excel, có BOM để giữ tiếng Việt). */
 function downloadCsv(name: string, header: string[], rows: (string | number)[][]) {
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-  const csv = '﻿' + [header, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
+  const csv = '\uFEFF' + [header, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.href = url;
   a.download = name;
   a.click();
+  URL.revokeObjectURL(url);
 }
 
 /** QT5 Báo cáo thống kê: doanh thu, số lượt khám theo ngày, bác sĩ, dịch vụ. */
 export default function Dashboard() {
+  const { message } = App.useApp();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(13, 'day'), dayjs()]);
   const [s, setS] = useState<any>();
   const [view, setView] = useState<'chart' | 'table'>('chart');
 
   const load = useCallback(() => {
-    get('/admin/stats', { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') }).then(setS);
-  }, [range]);
+    get('/admin/stats', { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') })
+      .then(setS)
+      .catch((e) => message.error(errorMessage(e)));
+  }, [range, message]);
   useEffect(() => {
     load();
   }, [load]);
@@ -45,6 +50,8 @@ export default function Dashboard() {
       a.download = `bao-cao_${from}_${to}.xlsx`;
       a.click();
       URL.revokeObjectURL(a.href);
+    } catch (e) {
+      message.error(errorMessage(e));
     } finally {
       setExporting(false);
     }

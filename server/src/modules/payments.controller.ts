@@ -23,9 +23,9 @@ import { clientIp } from '../common/request-context';
 const VNPAY_URL = () => process.env.VNPAY_URL || 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
 const isMock = () => !process.env.VNPAY_TMN_CODE;
 const tmnCode = () => process.env.VNPAY_TMN_CODE || 'MOCKTMN1';
-const hashSecret = () =>
-  process.env.VNPAY_HASH_SECRET ||
-  crypto.createHash('sha256').update(`vnpay-mock:${process.env.JWT_SECRET ?? 'dev'}`).digest('hex').slice(0, 32).toUpperCase();
+// Khóa giả lập ngẫu nhiên theo tiến trình (không suy từ JWT_SECRET để tránh lộ khóa ký IPN khi JWT_SECRET còn là giá trị mẫu).
+const MOCK_HASH_SECRET = crypto.randomBytes(32).toString('hex').toUpperCase();
+const hashSecret = () => process.env.VNPAY_HASH_SECRET || MOCK_HASH_SECRET;
 const EXPIRE_MINUTES = 15;
 
 /** yyyyMMddHHmmss theo giờ Việt Nam (GMT+7), như VNPAY yêu cầu. */
@@ -59,9 +59,9 @@ function toQuery(signed: Record<string, string>) {
 function verify(query: Record<string, any>) {
   const params: Record<string, string> = {};
   for (const [k, v] of Object.entries(query)) if (k.startsWith('vnp_') && k !== 'vnp_SecureHash' && k !== 'vnp_SecureHashType') params[k] = String(v);
-  const given = String(query.vnp_SecureHash ?? '').toLowerCase();
-  const expected = sign(params);
-  return given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  const givenBuf = Buffer.from(String(query.vnp_SecureHash ?? '').toLowerCase(), 'utf8');
+  const expectedBuf = Buffer.from(sign(params), 'utf8');
+  return givenBuf.length === expectedBuf.length && crypto.timingSafeEqual(givenBuf, expectedBuf);
 }
 
 @ApiTags('payments')
@@ -134,30 +134,42 @@ export class PaymentsController {
     if (!verify(query)) return { RspCode: '97', Message: 'Invalid signature' };
     const txn = await this.prisma.paymentTxn.findUnique({ where: { txnRef: String(query.vnp_TxnRef ?? '') }, include: { invoice: true } });
     if (!txn || txn.method !== 'VNPAY') return { RspCode: '01', Message: 'Order not found' };
-    if (Number(query.vnp_Amount) !== txn.amount * 100) return { RspCode: '04', Message: 'Invalid amount' };
-    // Đã xử lý trước đó (IPN gửi lại): không ghi nhận lần nữa.
-    if (txn.status !== 'PENDING' && txn.status !== 'EXPIRED') return { RspCode: '02', Message: 'Order already confirmed' };
+    // Đã xử lý hoặc đã hết hạn / bị thay thế bởi đường dẫn mới: không ghi nhận thanh toán.
+    if (txn.status !== 'PENDING') return { RspCode: '02', Message: 'Order already confirmed' };
+    const currentAmount = txn.invoice.total - txn.invoice.discount;
+    if (Number(query.vnp_Amount) !== txn.amount * 100 || txn.amount !== currentAmount) {
+      return { RspCode: '04', Message: 'Invalid amount' };
+    }
 
     const ok = query.vnp_ResponseCode === '00' && query.vnp_TransactionStatus === '00';
     const extra = { responseCode: String(query.vnp_ResponseCode ?? ''), bankCode: query.vnp_BankCode || null, gatewayTxnNo: query.vnp_TransactionNo || null };
 
     if (!ok) {
-      await this.prisma.paymentTxn.updateMany({ where: { id: txn.id, status: { in: ['PENDING', 'EXPIRED'] } }, data: { ...extra, status: 'FAILED' } });
+      await this.prisma.paymentTxn.updateMany({ where: { id: txn.id, status: 'PENDING' }, data: { ...extra, status: 'FAILED' } });
       this.realtime.emit(['billing']);
       return { RspCode: '00', Message: 'Confirm Success' };
     }
 
-    if (txn.invoice.status !== InvoiceStatus.PENDING) {
-      // Khách đã trả bằng cách khác (vd. tiền mặt) trong lúc chờ: ghi lại để đối soát và hoàn tiền thủ công.
-      await this.prisma.paymentTxn.update({ where: { id: txn.id }, data: { ...extra, status: 'SUCCESS_NEEDS_REFUND' } });
+    const outcome = await this.prisma.$transaction(async (tx): Promise<'PAID' | 'ALREADY_CONFIRMED' | 'NEEDS_REFUND'> => {
+      const claimed = await tx.paymentTxn.updateMany({ where: { id: txn.id, status: 'PENDING' }, data: { ...extra, status: 'SUCCESS' } });
+      if (claimed.count === 0) return 'ALREADY_CONFIRMED';
+      const freshInv = await tx.invoice.findUnique({ where: { id: txn.invoiceId } });
+      if (!freshInv || freshInv.status !== InvoiceStatus.PENDING || freshInv.total - freshInv.discount !== txn.amount) {
+        // Khách đã trả cách khác hoặc hóa đơn vừa thay đổi số tiền trong lúc chờ: ghi nhận để đối soát hoàn tiền.
+        await tx.paymentTxn.update({ where: { id: txn.id }, data: { status: 'SUCCESS_NEEDS_REFUND' } });
+        return 'NEEDS_REFUND';
+      }
+      await tx.paymentTxn.updateMany({ where: { invoiceId: txn.invoiceId, method: 'VNPAY', status: 'PENDING', id: { not: txn.id } }, data: { status: 'EXPIRED' } });
+      await this.billing.markPaid(tx, txn.invoiceId);
+      return 'PAID';
+    });
+
+    if (outcome === 'ALREADY_CONFIRMED') return { RspCode: '02', Message: 'Order already confirmed' };
+    if (outcome === 'NEEDS_REFUND') {
+      await this.audit.log(undefined, 'VNPAY_NEEDS_REFUND', 'Invoice', txn.invoiceId, undefined, { txnRef: txn.txnRef, amount: txn.amount });
+      this.realtime.emit(['billing']);
       return { RspCode: '02', Message: 'Order already confirmed' };
     }
-
-    await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.paymentTxn.updateMany({ where: { id: txn.id, status: { in: ['PENDING', 'EXPIRED'] } }, data: { ...extra, status: 'SUCCESS' } });
-      if (claimed.count === 0) return; // một IPN khác đã xử lý trước
-      await this.billing.markPaid(tx, txn.invoiceId);
-    });
     await this.audit.log(undefined, 'VNPAY_PAID', 'Invoice', txn.invoiceId, { status: 'PENDING' }, { status: 'PAID', txnRef: txn.txnRef, amount: txn.amount });
     this.realtime.emit(['billing', 'queue', 'pharmacy', 'lab']);
     return { RspCode: '00', Message: 'Confirm Success' };

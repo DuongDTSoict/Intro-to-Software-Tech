@@ -1,6 +1,6 @@
-// MÃ´ hÃ¬nh dá»¯ liá»‡u theo ERD trong tÃ i liá»‡u "Há»‡ thá»‘ng quáº£n lÃ½ phÃ²ng khÃ¡m" (20 báº£ng).
-// SQL Server khÃ´ng há»— trá»£ enum trong Prisma nÃªn cÃ¡c tráº¡ng thÃ¡i lÆ°u dáº¡ng chuá»—i;
-// giÃ¡ trá»‹ há»£p lá»‡ ghi trong src/common/constants.ts.
+// Mô hình dữ liệu theo ERD trong tài liệu "Hệ thống quản lý phòng khám" (20 bảng).
+// SQL Server không hỗ trợ enum trong Prisma nên các trạng thái lưu dạng chuỗi;
+// giá trị hợp lệ ghi trong src/common/constants.ts.
 
 generator client {
   provider = "prisma-client-js"
@@ -11,7 +11,7 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// TÃ i khoáº£n Ä‘Äƒng nháº­p. role: PATIENT | RECEPTIONIST | DOCTOR | PHARMACIST | ADMIN
+/// Tài khoản đăng nhập. role: PATIENT | RECEPTIONIST | DOCTOR | PHARMACIST | ADMIN
 model Account {
   id           Int       @id @default(autoincrement())
   email        String    @unique
@@ -30,7 +30,7 @@ model Account {
 
 model Patient {
   id             Int       @id @default(autoincrement())
-  code           String    @unique // mÃ£ há»“ sÆ¡, vÃ­ dá»¥ BN000001
+  code           String    @unique // mã hồ sơ, ví dụ BN000001
   fullName       String
   dob            DateTime? @db.Date
   gender         String? // NAM | NU | KHAC
@@ -39,7 +39,7 @@ model Patient {
   address        String?
   medicalHistory String?   @db.NVarChar(2000)
   allergies      String?   @db.NVarChar(1000)
-  relation       String? // quan há»‡ vá»›i chá»§ tÃ i khoáº£n: null = chÃ­nh chá»§
+  relation       String? // quan hệ với chủ tài khoản: null = chính chủ
   createdAt      DateTime  @default(now())
 
   accountId Int?
@@ -49,7 +49,7 @@ model Patient {
   visits       Visit[]
 }
 
-/// NhÃ¢n viÃªn. doctorType chá»‰ dÃ¹ng cho bÃ¡c sÄ©: EXAM (khÃ¡m) | LAB (cáº­n lÃ¢m sÃ ng)
+/// Nhân viên. doctorType chỉ dùng cho bác sĩ: EXAM (khám) | LAB (cận lâm sàng)
 model Staff {
   id         Int     @id @default(autoincrement())
   fullName   String
@@ -75,7 +75,7 @@ model Specialty {
   id          Int     @id @default(autoincrement())
   name        String  @unique
   description String?
-  isClinical  Boolean @default(true) // false: chuyÃªn khoa cáº­n lÃ¢m sÃ ng (xÃ©t nghiá»‡m, CÄHA)
+  isClinical  Boolean @default(true) // false: chuyên khoa cận lâm sàng (xét nghiệm, CĐHA)
 
   rooms    Room[]
   staff    Staff[]
@@ -112,8 +112,8 @@ model WorkSchedule {
 }
 
 /// status: BOOKED | CHECKED_IN | CANCELLED | NO_SHOW
-/// Chá»‘ng Ä‘áº·t trÃ¹ng báº±ng chá»‰ má»¥c duy nháº¥t cÃ³ Ä‘iá»u kiá»‡n (bÃ¡c sÄ©, ngÃ y, khung giá») WHERE status <> 'CANCELLED',
-/// táº¡o trong prisma/constraints.sql vÃ¬ Prisma chÆ°a khai bÃ¡o Ä‘Æ°á»£c chá»‰ má»¥c cÃ³ Ä‘iá»u kiá»‡n.
+/// Chống đặt trùng bằng chỉ mục duy nhất có điều kiện (bác sĩ, ngày, khung giờ) WHERE status <> 'CANCELLED',
+/// tạo trong prisma/seed.ts vì Prisma chưa khai báo được chỉ mục có điều kiện.
 model Appointment {
   id           Int      @id @default(autoincrement())
   date         DateTime @db.Date
@@ -134,7 +134,7 @@ model Appointment {
 
 /// status: WAITING | IN_EXAM | AWAITING_LAB_PAYMENT | AWAITING_RESULTS | AWAITING_PAYMENT
 ///         | AWAITING_DISPENSE | COMPLETED | CANCELLED
-/// priority: 0 cáº¥p cá»©u/Æ°u tiÃªn, 1 quay láº¡i sau CLS, 2 cÃ³ háº¹n Ä‘Ãºng giá», 3 khÃ¡ch Ä‘áº¿n trá»±c tiáº¿p
+/// priority: 0 cấp cứu/ưu tiên, 1 quay lại sau CLS, 2 có hẹn đúng giờ, 3 khách đến trực tiếp
 model Visit {
   id        Int       @id @default(autoincrement())
   date      DateTime  @db.Date
@@ -173,7 +173,7 @@ model MedicalRecord {
   diagnosis     String?  @db.NVarChar(1000)
   advice        String?  @db.NVarChar(2000)
   locked        Boolean  @default(false)
-  addenda       String?  @db.NVarChar(Max) // JSON: bá»• sung sau khi khÃ³a [{at, by, reason, text}]
+  addenda       String?  @db.NVarChar(Max) // JSON: bổ sung sau khi khóa [{at, by, reason, text}]
   updatedAt     DateTime @updatedAt
 
   visitId Int   @unique
@@ -203,7 +203,7 @@ model LabOrder {
   status       String    @default("PENDING_PAYMENT")
   resultValues String?   @db.NVarChar(Max)
   conclusion   String?   @db.NVarChar(2000)
-  attachment   String? // tÃªn tá»‡p Ä‘Ã­nh kÃ¨m trong thÆ° má»¥c uploads
+  attachment   String? // tên tệp đính kèm trong thư mục uploads
   resultAt     DateTime?
   createdAt    DateTime  @default(now())
 
@@ -235,10 +235,10 @@ model PrescriptionItem {
   dosePerTime     Float
   timesPerDay     Int
   days            Int
-  quantity        Int // tá»•ng sá»‘ lÆ°á»£ng kÃª
-  clinicQuantity  Int // pháº§n phÃ²ng khÃ¡m cÃ³ thá»ƒ bÃ¡n (theo tá»“n kho lÃºc kÃª)
-  outsideQuantity Int // pháº§n thiáº¿u, Ä‘Ã¡nh dáº¥u mua ngoÃ i
-  purchased       Boolean @default(true) // bá»‡nh nhÃ¢n cÃ³ mua pháº§n clinicQuantity táº¡i phÃ²ng khÃ¡m khÃ´ng
+  quantity        Int // tổng số lượng kê
+  clinicQuantity  Int // phần phòng khám có thể bán (theo tồn kho lúc kê)
+  outsideQuantity Int // phần thiếu, đánh dấu mua ngoài
+  purchased       Boolean @default(true) // bệnh nhân có mua phần clinicQuantity tại phòng khám không
   usage           String? @db.NVarChar(500)
   overrideReason  String? @db.NVarChar(500)
 
@@ -260,7 +260,7 @@ model Medicine {
   dosesPerUnit     Float? // số liều trong một đơn vị bán, ví dụ lọ xịt 120 nhát, chai 100 ml
   price            Int
   minStock         Int     @default(0)
-  reserved         Int     @default(0) // Ä‘Ã£ thu tiá»n, chá» phÃ¡t
+  reserved         Int     @default(0) // đã thu tiền, chờ phát
   active           Boolean @default(true)
 
   prescriptionItems PrescriptionItem[]
@@ -289,7 +289,7 @@ model StockTxn {
   quantity  Int
   reason    String?  @db.NVarChar(500)
   createdAt DateTime @default(now())
-  refId     Int? // id Ä‘Æ¡n thuá»‘c khi phÃ¡t
+  refId     Int? // id đơn thuốc khi phát
 
   batchId Int
   batch   Batch @relation(fields: [batchId], references: [id])
