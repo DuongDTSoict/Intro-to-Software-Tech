@@ -94,3 +94,13 @@ export function rxQuantity(dosePerTime: number, timesPerDay: number, days: numbe
   const per = dosesPerUnit && dosesPerUnit > 0 ? dosesPerUnit : 1;
   return Math.max(1, Math.ceil(total / per - 1e-9));
 }
+
+/** Escape ký tự đặc biệt khi nhúng chuỗi người dùng vào HTML email. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}

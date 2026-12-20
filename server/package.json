@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "lint": "tsc --noEmit && node scripts/lint-check.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
     "start": "node dist/main.js",
     "dev": "ts-node-dev --respawn --transpile-only src/main.ts",
     "db:push": "prisma db push",

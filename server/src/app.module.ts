@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { PrismaService } from './common/prisma.service';
+import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { AuditService } from './common/audit.service';
 import { AuthGuard } from './common/auth';
 import { AuthController } from './modules/auth.controller';
@@ -45,6 +46,7 @@ import { DemoDatesService } from './common/demo-dates';
     NotifyService,
     RealtimeGateway,
     DemoDatesService,
+    { provide: APP_FILTER, useClass: PrismaExceptionFilter },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: DecryptInterceptor },
     { provide: APP_INTERCEPTOR, useClass: RealtimeInterceptor },

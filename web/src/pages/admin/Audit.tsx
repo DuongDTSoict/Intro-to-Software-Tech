@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Select, Table, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import { get } from '../../api';
@@ -100,9 +100,13 @@ export default function Audit() {
   const [entity, setEntity] = useState<string>();
   const [action, setAction] = useState<string>();
   const [rows, setRows] = useState<any[]>();
+  const reqRef = useRef(0);
   const load = useCallback(() => {
+    const req = ++reqRef.current;
     setRows(undefined);
-    get('/admin/audit', { entity, action }).then(setRows).catch(() => setRows([]));
+    get('/admin/audit', { entity, action })
+      .then((data) => { if (req === reqRef.current) setRows(data); })
+      .catch(() => { if (req === reqRef.current) setRows([]); });
   }, [entity, action]);
   useEffect(() => {
     load();

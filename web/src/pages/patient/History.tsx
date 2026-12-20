@@ -11,15 +11,30 @@ export default function MyHistory() {
   const [visits, setVisits] = useState<any[] | null>(null);
 
   useEffect(() => {
-    get('/me/profiles').then((p) => {
-      setProfiles(p);
-      setPid(p[0]?.id);
-    });
+    let alive = true;
+    get('/me/profiles')
+      .then((p) => {
+        if (!alive) return;
+        setProfiles(p);
+        if (p.length === 0) {
+          setVisits([]);
+        } else {
+          setPid(p[0].id);
+        }
+      })
+      .catch(() => {
+        if (alive) setVisits([]);
+      });
+    return () => { alive = false; };
   }, []);
   useEffect(() => {
     if (!pid) return;
+    let alive = true;
     setVisits(null);
-    get(`/me/profiles/${pid}/history`).then(setVisits);
+    get(`/me/profiles/${pid}/history`)
+      .then((data) => { if (alive) setVisits(data); })
+      .catch(() => { if (alive) setVisits([]); });
+    return () => { alive = false; };
   }, [pid]);
 
   return (

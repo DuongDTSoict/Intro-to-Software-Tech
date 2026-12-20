@@ -27,8 +27,15 @@ export default function Book() {
   }, []);
 
   useEffect(() => {
-    if (!choice.doctorId) return;
-    get('/catalog/doctors').then((ds) => setDoctorName(ds.find((d: any) => d.id === choice.doctorId)?.fullName ?? ''));
+    if (!choice.doctorId) {
+      setDoctorName('');
+      return;
+    }
+    let alive = true;
+    get('/catalog/doctors').then((ds) => {
+      if (alive) setDoctorName(ds.find((d: any) => d.id === choice.doctorId)?.fullName ?? '');
+    });
+    return () => { alive = false; };
   }, [choice.doctorId]);
 
   const submit = async () => {

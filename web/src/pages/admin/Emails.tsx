@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Select, Space, Table, Tag } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { get } from '../../api';
@@ -23,9 +23,13 @@ export default function Emails() {
   const [kind, setKind] = useState<string>();
   const [rows, setRows] = useState<any[]>();
   const [view, setView] = useState<any>(null);
+  const reqRef = useRef(0);
   const load = useCallback(() => {
+    const req = ++reqRef.current;
     setRows(undefined);
-    get('/admin/emails', { kind }).then(setRows);
+    get('/admin/emails', { kind }).then((data) => {
+      if (req === reqRef.current) setRows(data);
+    });
   }, [kind]);
   useEffect(() => {
     load();

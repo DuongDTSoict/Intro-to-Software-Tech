@@ -199,20 +199,21 @@ body,
   display: none;
 }
 
+.print-portal {
+  display: none;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  #root,
+  .ant-modal-root {
+    display: none !important;
   }
-  .print-area,
-  .print-area * {
-    visibility: visible;
-  }
-  .print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
+  .print-portal {
+    display: block !important;
+    position: static !important;
     width: 100%;
-    padding: 24px;
+    padding: 16px;
+    background: #fff;
   }
   .print-only {
     display: block;

@@ -16,7 +16,9 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
   const [txns, setTxns] = useState<any[]>();
   const [filter, setFilter] = useState<'all' | 'alert'>('all');
   const [importing, setImporting] = useState(false);
+  const [importSaving, setImportSaving] = useState(false);
   const [adjusting, setAdjusting] = useState<any>(null);
+  const [adjustSaving, setAdjustSaving] = useState(false);
   const [importForm] = Form.useForm();
   const [adjustForm] = Form.useForm();
 
@@ -30,6 +32,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
 
   const doImport = async () => {
     const v = await importForm.validateFields();
+    setImportSaving(true);
     try {
       await post('/pharmacy/import', { ...v, expiry: v.expiry.format('YYYY-MM-DD') });
       message.success('Đã nhập kho');
@@ -38,10 +41,13 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setImportSaving(false);
     }
   };
   const doAdjust = async () => {
     const v = await adjustForm.validateFields();
+    setAdjustSaving(true);
     try {
       await post(`/pharmacy/batches/${adjusting.id}/adjust`, v);
       message.success('Đã điều chỉnh tồn');
@@ -49,6 +55,8 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setAdjustSaving(false);
     }
   };
   const dispose = async (b: any) => {
@@ -175,7 +183,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
           ]}
         />
       )}
-      <Modal open={importing} title="Nhập kho theo lô" okText="Nhập kho" onOk={doImport} onCancel={() => setImporting(false)} destroyOnHidden>
+      <Modal open={importing} title="Nhập kho theo lô" okText="Nhập kho" onOk={doImport} confirmLoading={importSaving} onCancel={() => setImporting(false)} destroyOnHidden>
         <Form form={importForm} layout="vertical">
           <Form.Item name="medicineId" label="Thuốc" rules={[{ required: true, message: 'Chọn thuốc' }]}>
             <Select showSearch optionFilterProp="label" options={rows?.filter((m) => m.active).map((m) => ({ value: m.id, label: `${m.name} ${m.strength ?? ''} (${m.unit})` }))} />
@@ -193,7 +201,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
           <Form.Item name="supplier" label="Nhà cung cấp"><Input /></Form.Item>
         </Form>
       </Modal>
-      <Modal open={!!adjusting} title={`Kiểm kê lô ${adjusting?.lotNo} · ${adjusting?.medicine?.name}`} okText="Lưu" onOk={doAdjust} onCancel={() => setAdjusting(null)}>
+      <Modal open={!!adjusting} title={`Kiểm kê lô ${adjusting?.lotNo} · ${adjusting?.medicine?.name}`} okText="Lưu" onOk={doAdjust} confirmLoading={adjustSaving} onCancel={() => setAdjusting(null)}>
         <Form form={adjustForm} layout="vertical">
           <Form.Item name="quantity" label="Số lượng thực tế" rules={[{ required: true }]}><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="reason" label="Lý do điều chỉnh" rules={[{ required: true, message: 'Nhập lý do' }]}><Input /></Form.Item>

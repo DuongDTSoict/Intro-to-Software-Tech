@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { MailService, mailLayout } from '../common/mail.service';
 import { ApptStatus } from '../common/constants';
-import { slotDateTime } from '../common/util';
+import { escapeHtml, slotDateTime } from '../common/util';
 
 const REMIND_BEFORE_MS = 24 * 3600_000;
 
@@ -30,12 +30,18 @@ export class NotifyService implements OnModuleInit {
 
   private details(a: NonNullable<Awaited<ReturnType<NotifyService['load']>>>) {
     const date = a.date.toISOString().slice(0, 10).split('-').reverse().join('/');
+    const patientName = escapeHtml(a.patient.fullName);
+    const patientCode = escapeHtml(a.patient.code);
+    const slot = escapeHtml(a.slot);
+    const doctorTitle = escapeHtml(a.doctor.title ?? 'BS');
+    const doctorName = escapeHtml(a.doctor.fullName);
+    const specialtyName = escapeHtml(a.doctor.specialty?.name ?? '');
     return `
       <table style="border-collapse:collapse;font-size:14px">
         <tr><td style="padding:4px 12px 4px 0;color:#64748b">Mã lịch hẹn</td><td><b>LH${String(a.id).padStart(6, '0')}</b></td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#64748b">Người khám</td><td>${a.patient.fullName} (${a.patient.code})</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#64748b">Thời gian</td><td><b>${a.slot} ngày ${date}</b></td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#64748b">Bác sĩ</td><td>${a.doctor.title ?? 'BS'} ${a.doctor.fullName} · ${a.doctor.specialty?.name ?? ''}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#64748b">Người khám</td><td>${patientName} (${patientCode})</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#64748b">Thời gian</td><td><b>${slot} ngày ${date}</b></td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#64748b">Bác sĩ</td><td>${doctorTitle} ${doctorName} · ${specialtyName}</td></tr>
       </table>`;
   }
 
@@ -69,7 +75,7 @@ export class NotifyService implements OnModuleInit {
       'CANCELLED',
       to,
       `Lịch khám LH${String(a.id).padStart(6, '0')} đã hủy`,
-      mailLayout('Lịch khám đã hủy', `${this.details(a)}<p>Lý do: ${a.cancelReason ?? '—'}</p><p>Bạn có thể đặt lịch mới bất cứ lúc nào trên web.</p>`),
+      mailLayout('Lịch khám đã hủy', `${this.details(a)}<p>Lý do: ${escapeHtml(a.cancelReason ?? '—')}</p><p>Bạn có thể đặt lịch mới bất cứ lúc nào trên web.</p>`),
     );
   }
 

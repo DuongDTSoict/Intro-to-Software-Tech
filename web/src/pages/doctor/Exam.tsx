@@ -154,14 +154,19 @@ export default function Exam() {
     }
   };
   const saveRx = async () => {
+    const validItems = rows.filter((r) => r.medicineId);
+    if (validItems.length === 0 && !v.prescription) {
+      message.warning('Vui lòng chọn ít nhất một thuốc trước khi lưu đơn');
+      return false;
+    }
     setSaving('rx');
     try {
       const r = await put(`/doctor/visits/${id}/prescription`, {
         note: rxNote,
-        items: rows.filter((r) => r.medicineId).map(({ key, ...r }) => r),
+        items: validItems.map(({ key, ...r }) => r),
       });
       setWarnings(r.warnings);
-      message.success(rows.some((x) => x.medicineId) ? 'Đã lưu đơn thuốc' : 'Đã xóa đơn thuốc');
+      message.success(validItems.length > 0 ? 'Đã lưu đơn thuốc' : 'Đã xóa đơn thuốc');
       await load();
       setWarnings(r.warnings);
       return true;
@@ -368,7 +373,13 @@ export default function Exam() {
                               placeholder="Chọn thuốc"
                               value={r.medicineId}
                               optionFilterProp="label"
-                              onChange={(medicineId) => { updateRow(r.key, { medicineId }); setWarnings([]); }}
+                              onChange={(medicineId) => {
+                                const nextMed = medById.get(medicineId);
+                                const isWhole = nextMed?.doseUnit && nextMed.doseUnit !== 'ml';
+                                const dosePerTime = isWhole ? Math.max(1, Math.round(r.dosePerTime || 1)) : r.dosePerTime;
+                                updateRow(r.key, { medicineId, dosePerTime });
+                                setWarnings([]);
+                              }}
                               options={medicines.map((x) => ({ value: x.id, label: `${x.name} ${x.strength ?? ''} (${x.activeIngredient})` }))}
                             />
                             {m && (

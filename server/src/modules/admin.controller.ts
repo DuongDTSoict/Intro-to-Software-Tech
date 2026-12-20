@@ -142,7 +142,17 @@ export class AdminController {
     }
     const from = dateOnly(body.from);
     const to = dateOnly(body.to ?? body.from);
-    const weekdays: number[] = body.weekdays?.length ? body.weekdays.map(Number) : [0, 1, 2, 3, 4, 5, 6];
+    if (from > to) {
+      throw new BadRequestException('Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc');
+    }
+    const daysCount = Math.round((to.getTime() - from.getTime()) / 86400_000) + 1;
+    if (daysCount > 90) {
+      throw new BadRequestException('Chỉ được xếp lịch tối đa 90 ngày mỗi lần');
+    }
+    if (Array.isArray(body.weekdays) && body.weekdays.length === 0) {
+      throw new BadRequestException('Chọn ít nhất một thứ trong tuần');
+    }
+    const weekdays: number[] = body.weekdays == null ? [0, 1, 2, 3, 4, 5, 6] : body.weekdays.map(Number);
     const created: unknown[] = [];
     const conflicts: string[] = [];
     for (let d = from; d <= to; d = new Date(d.getTime() + 86400_000)) {
@@ -255,6 +265,13 @@ export class AdminController {
   async stats(@Query('from') from?: string, @Query('to') to?: string) {
     const end = dateOnly(to ?? todayStr());
     const start = from ? dateOnly(from) : new Date(end.getTime() - 29 * 86400_000);
+    if (start > end) {
+      throw new BadRequestException('Từ ngày phải nhỏ hơn hoặc bằng đến ngày');
+    }
+    const daysCount = Math.round((end.getTime() - start.getTime()) / 86400_000) + 1;
+    if (daysCount > 366) {
+      throw new BadRequestException('Khoảng thống kê tối đa 366 ngày');
+    }
     const fromStr = dateToStr(start);
     const toStr = dateToStr(end);
 
@@ -341,7 +358,11 @@ export class AdminController {
     head(day);
     day.addRows(st.byDay);
     const dl = day.rowCount;
-    day.addRow({ date: 'Tổng', visits: { formula: `SUM(B2:B${dl})` }, revenue: { formula: `SUM(C2:C${dl})` } }).font = { bold: true };
+    day.addRow({
+      date: 'Tổng',
+      visits: dl >= 2 ? { formula: `SUM(B2:B${dl})` } : 0,
+      revenue: dl >= 2 ? { formula: `SUM(C2:C${dl})` } : 0,
+    }).font = { bold: true };
 
     const doc = wb.addWorksheet('Theo bác sĩ');
     doc.columns = [{ header: 'Bác sĩ', key: 'name', width: 30 }, { header: 'Doanh thu', key: 'revenue', width: 18, style: { numFmt: money } }];

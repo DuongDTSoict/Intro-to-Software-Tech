@@ -155,18 +155,22 @@ export default function ReceptionQueue() {
 function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const { message } = App.useApp();
   const [patientId, setPatientId] = useState<number>();
+  const [createdPatient, setCreatedPatient] = useState<any>(null);
   const [specialties, setSpecialties] = useState<any[]>([]);
   const [specialtyId, setSpecialtyId] = useState<number>();
   const [suggest, setSuggest] = useState<any[]>([]);
   const [pick, setPick] = useState<string>();
   const [emergency, setEmergency] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [creatingSaving, setCreatingSaving] = useState(false);
   const [form] = Form.useForm();
 
   useEffect(() => {
     if (open) {
       get('/catalog/specialties', { clinical: true }).then(setSpecialties);
       setPatientId(undefined);
+      setCreatedPatient(null);
       setSpecialtyId(undefined);
       setSuggest([]);
       setPick(undefined);
@@ -183,19 +187,24 @@ function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
 
   const createPatient = async () => {
     const v = fromFormValues(await form.validateFields());
+    setCreatingSaving(true);
     try {
       const p = await post('/reception/patients', v);
       message.success(`Đã lập hồ sơ ${p.code}`);
+      setCreatedPatient(p);
       setPatientId(p.id);
       setCreating(false);
       form.resetFields();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setCreatingSaving(false);
     }
   };
 
   const submit = async () => {
     const [doctorId, roomId] = (pick ?? '').split('-').map(Number);
+    setSaving(true);
     try {
       const v = await post('/reception/walk-in', { patientId, doctorId, roomId, emergency });
       message.success(`${v.patient.fullName}: phòng ${v.room.code}, số ${v.queueNo}`);
@@ -203,14 +212,16 @@ function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
       onClose();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <Modal open={open} onCancel={onClose} title="Tiếp nhận khách đến trực tiếp" okText="Tiếp nhận" onOk={submit} okButtonProps={{ disabled: !patientId || !pick }} width={680} destroyOnHidden>
+    <Modal open={open} onCancel={onClose} title="Tiếp nhận khách đến trực tiếp" okText="Tiếp nhận" onOk={submit} confirmLoading={saving} okButtonProps={{ disabled: !patientId || !pick }} width={680} destroyOnHidden>
       <Typography.Text strong>1. Hồ sơ bệnh nhân</Typography.Text>
       <Space.Compact style={{ width: '100%', margin: '8px 0 16px' }}>
-        <PatientSelect key={patientId ?? 'none'} value={patientId} onChange={(id) => setPatientId(id)} />
+        <PatientSelect value={patientId} selectedPatient={createdPatient} onChange={(id) => setPatientId(id)} />
         <Button icon={<PlusOutlined />} onClick={() => setCreating(true)}>
           Lập hồ sơ mới
         </Button>
@@ -242,7 +253,7 @@ function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
           Ca cấp cứu / nhóm ưu tiên (người cao tuổi, trẻ nhỏ, phụ nữ có thai...)
         </Checkbox>
       </div>
-      <Modal open={creating} title="Lập hồ sơ cho khách chưa có tài khoản" onOk={createPatient} onCancel={() => setCreating(false)} okText="Lập hồ sơ" width={720} destroyOnHidden>
+      <Modal open={creating} title="Lập hồ sơ cho khách chưa có tài khoản" onOk={createPatient} confirmLoading={creatingSaving} onCancel={() => setCreating(false)} okText="Lập hồ sơ" width={720} destroyOnHidden>
         <PatientForm form={form} />
       </Modal>
     </Modal>
@@ -254,6 +265,7 @@ function MoveModal({ visit, rooms, onClose, onDone }: { visit: any; rooms: any[]
   const [roomId, setRoomId] = useState<number>();
   const [doctors, setDoctors] = useState<any[]>([]);
   const [doctorId, setDoctorId] = useState<number>();
+  const [saving, setSaving] = useState(false);
   const room = rooms.find((r) => r.id === roomId);
   useEffect(() => {
     setRoomId(undefined);
@@ -264,6 +276,7 @@ function MoveModal({ visit, rooms, onClose, onDone }: { visit: any; rooms: any[]
     else setDoctors([]);
   }, [room]);
   const save = async () => {
+    setSaving(true);
     try {
       await post(`/reception/visits/${visit.id}/room`, { roomId, doctorId });
       message.success('Đã đổi phòng');
@@ -271,10 +284,12 @@ function MoveModal({ visit, rooms, onClose, onDone }: { visit: any; rooms: any[]
       onClose();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
   return (
-    <Modal open={!!visit} title={`Đổi phòng · ${visit?.patient.fullName}`} onOk={save} onCancel={onClose} okText="Đổi" okButtonProps={{ disabled: !roomId }}>
+    <Modal open={!!visit} title={`Đổi phòng · ${visit?.patient.fullName}`} onOk={save} confirmLoading={saving} onCancel={onClose} okText="Đổi" okButtonProps={{ disabled: !roomId }}>
       <Space direction="vertical" style={{ width: '100%' }}>
         <Select placeholder="Phòng mới" style={{ width: '100%' }} value={roomId} onChange={(v) => { setRoomId(v); setDoctorId(undefined); }} options={rooms.filter((r) => r.type === 'EXAM' && r.status === 'ACTIVE').map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }))} />
         <Select placeholder="Bác sĩ (giữ nguyên nếu bỏ trống)" allowClear style={{ width: '100%' }} value={doctorId} onChange={setDoctorId} options={doctors.map((d) => ({ value: d.id, label: d.fullName }))} />

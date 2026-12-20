@@ -15,6 +15,12 @@ const DEMO = [
   ['Dược sĩ', 'duocsi@phongkham.vn'],
   ['Quản trị', 'admin@phongkham.vn'],
 ];
+const SHOW_DEMO =
+  import.meta.env.VITE_DEMO_ACCOUNTS !== 'false' &&
+  (import.meta.env.DEV ||
+    import.meta.env.VITE_DEMO_ACCOUNTS === 'true' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1');
 
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
@@ -86,13 +92,20 @@ export default function Login() {
         <div style={{ marginTop: 16, textAlign: 'center' }}>
           Chưa có tài khoản? <Link to="/dang-ky">Đăng ký</Link>
         </div>
-        <Space wrap size={[6, 6]} style={{ marginTop: 16 }}>
-          {DEMO.map(([label, email]) => (
-            <Button key={email} size="small" onClick={() => form.setFieldsValue({ email, password: '123456' })}>
-              {label}
-            </Button>
-          ))}
-        </Space>
+        {SHOW_DEMO && (
+          <div style={{ marginTop: 16 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+              Tài khoản demo (localhost / phát triển):
+            </Typography.Text>
+            <Space wrap size={[6, 6]}>
+              {DEMO.map(([label, email]) => (
+                <Button key={email} size="small" onClick={() => form.setFieldsValue({ email, password: '123456' })}>
+                  {label}
+                </Button>
+              ))}
+            </Space>
+          </div>
+        )}
       </Card>
     </AuthShell>
   );

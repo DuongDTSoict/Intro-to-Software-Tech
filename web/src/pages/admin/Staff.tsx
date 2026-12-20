@@ -13,6 +13,7 @@ export default function Staff() {
   const [rows, setRows] = useState<any[]>();
   const [specialties, setSpecialties] = useState<any[]>([]);
   const [editing, setEditing] = useState<any>(null);
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   const role = Form.useWatch('role', form);
 
@@ -29,6 +30,7 @@ export default function Staff() {
   };
   const save = async () => {
     const v = await form.validateFields();
+    setSaving(true);
     try {
       if (editing.id) await put(`/admin/staff/${editing.id}`, v);
       else await post('/admin/staff', v);
@@ -37,6 +39,8 @@ export default function Staff() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
   const lock = async (s: any, locked: boolean) => {
@@ -83,7 +87,7 @@ export default function Staff() {
           },
         ]}
       />
-      <Modal open={!!editing} title={editing?.id ? `Sửa · ${editing.fullName}` : 'Thêm nhân viên'} onOk={save} onCancel={() => setEditing(null)} okText="Lưu" destroyOnHidden>
+      <Modal open={!!editing} title={editing?.id ? `Sửa · ${editing.fullName}` : 'Thêm nhân viên'} onOk={save} confirmLoading={saving} onCancel={() => setEditing(null)} okText="Lưu" destroyOnHidden>
         <Form form={form} layout="vertical">
           <Form.Item name="fullName" label="Họ tên" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="email" label="Email đăng nhập" rules={[{ required: true, type: 'email' }]}><Input disabled={!!editing?.id} /></Form.Item>

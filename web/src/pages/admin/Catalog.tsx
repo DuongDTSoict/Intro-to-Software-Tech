@@ -18,6 +18,7 @@ export default function Catalog() {
   const [rooms, setRooms] = useState<any[]>([]);
   const [specialties, setSpecialties] = useState<any[]>([]);
   const [editing, setEditing] = useState<{ kind: Kind; row: any } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
 
   const load = useCallback(() => {
@@ -39,6 +40,7 @@ export default function Catalog() {
     const v = await form.validateFields();
     // Thuốc: gửi null để xóa quy cách đa liều khi bỏ trống (undefined bị bỏ khỏi JSON).
     if (editing!.kind === 'medicine') Object.assign(v, { doseUnit: v.doseUnit || null, dosesPerUnit: v.doseUnit ? v.dosesPerUnit : null });
+    setSaving(true);
     try {
       if (editing!.row.id) await put(`${URL[editing!.kind]}/${editing!.row.id}`, v);
       else await post(URL[editing!.kind], v);
@@ -47,6 +49,8 @@ export default function Catalog() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
   const toggle = async (kind: Kind, row: any, active: boolean) => {
@@ -184,7 +188,7 @@ export default function Catalog() {
           },
         ]}
       />
-      <Modal open={!!editing} title={editing?.row.id ? 'Sửa' : 'Thêm mới'} onOk={save} onCancel={() => setEditing(null)} okText="Lưu" destroyOnHidden>
+      <Modal open={!!editing} title={editing?.row.id ? 'Sửa' : 'Thêm mới'} onOk={save} confirmLoading={saving} onCancel={() => setEditing(null)} okText="Lưu" destroyOnHidden>
         <Form form={form} layout="vertical">
           {k === 'service' && (
             <>

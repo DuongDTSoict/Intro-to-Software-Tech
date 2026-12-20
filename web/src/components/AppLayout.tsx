@@ -1,6 +1,6 @@
 import { ReactNode, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Avatar, Button, Dropdown, Grid, Layout, Menu, Typography } from 'antd';
+import { App, Avatar, Button, Dropdown, Form, Grid, Input, Layout, Menu, Modal, Typography } from 'antd';
 import {
   AuditOutlined,
   MailOutlined,
@@ -12,6 +12,7 @@ import {
   HistoryOutlined,
   HomeOutlined,
   IdcardOutlined,
+  KeyOutlined,
   LogoutOutlined,
   MedicineBoxOutlined,
   MenuOutlined,
@@ -24,7 +25,7 @@ import {
 } from '@ant-design/icons';
 import { useAuth } from '../auth';
 import { ROLE } from '../labels';
-import type { AuthUser } from '../api';
+import { errorMessage, post, type AuthUser } from '../api';
 import Brand from './Brand';
 
 interface Item {
@@ -78,14 +79,35 @@ function menuFor(user: AuthUser): Item[] {
 }
 
 export default function AppLayout() {
-  const { user, logout } = useAuth();
+  const { message } = App.useApp();
+  const { user, logout, idleCountdown, staySignedIn } = useAuth();
   const nav = useNavigate();
   const { pathname } = useLocation();
   const screens = Grid.useBreakpoint();
   const mobile = !screens.lg;
   const [collapsed, setCollapsed] = useState(true);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwForm] = Form.useForm();
   const items = useMemo(() => (user ? menuFor(user) : []), [user]);
   if (!user) return null;
+
+  const changePw = async () => {
+    const v = await pwForm.validateFields();
+    setPwSaving(true);
+    try {
+      await post('/auth/change-password', { oldPassword: v.oldPassword, newPassword: v.newPassword });
+      message.success('Đã đổi mật khẩu');
+      setPwOpen(false);
+      pwForm.resetFields();
+    } catch (e) {
+      message.error(errorMessage(e));
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
+  const fmtCountdown = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 
   // Mục đang chọn: đường dẫn dài nhất khớp với trang hiện tại.
   const selected = [...items].sort((a, b) => b.to.length - a.to.length).find((i) => pathname === i.to || pathname.startsWith(i.to + '/'))?.to;
@@ -123,6 +145,7 @@ export default function AppLayout() {
                 user.role === 'PATIENT'
                   ? { key: 'profile', icon: <IdcardOutlined />, label: 'Hồ sơ', onClick: () => nav('/benh-nhan/ho-so') }
                   : { key: 'role', label: ROLE[user.role] + (user.doctorType === 'LAB' ? ' cận lâm sàng' : ''), disabled: true },
+                { key: 'password', icon: <KeyOutlined />, label: 'Đổi mật khẩu', onClick: () => { pwForm.resetFields(); setPwOpen(true); } },
                 { type: 'divider' },
                 { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', onClick: () => { logout(); nav('/gioi-thieu'); } },
               ],
@@ -146,6 +169,56 @@ export default function AppLayout() {
           <Outlet />
         </Layout.Content>
       </Layout>
+      <Modal
+        open={pwOpen}
+        title="Đổi mật khẩu"
+        okText="Đổi"
+        confirmLoading={pwSaving}
+        onOk={changePw}
+        onCancel={() => { setPwOpen(false); pwForm.resetFields(); }}
+        destroyOnHidden
+      >
+        <Form form={pwForm} layout="vertical">
+          <Form.Item name="oldPassword" label="Mật khẩu hiện tại" rules={[{ required: true, message: 'Nhập mật khẩu hiện tại' }]}>
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item name="newPassword" label="Mật khẩu mới" rules={[{ required: true, min: 6, message: 'Tối thiểu 6 ký tự' }]}>
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="confirmPassword"
+            label="Xác nhận mật khẩu mới"
+            dependencies={['newPassword']}
+            rules={[
+              { required: true, message: 'Nhập lại mật khẩu mới' },
+              ({ getFieldValue }) => ({
+                validator(_, val) {
+                  if (!val || getFieldValue('newPassword') === val) return Promise.resolve();
+                  return Promise.reject(new Error('Mật khẩu xác nhận không khớp'));
+                },
+              }),
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        open={idleCountdown !== null}
+        title="Phiên làm việc sắp hết hạn"
+        okText="Tiếp tục làm việc"
+        cancelText="Đăng xuất ngay"
+        closable={false}
+        maskClosable={false}
+        onOk={staySignedIn}
+        onCancel={() => { logout(); nav('/dang-nhap'); }}
+      >
+        <Typography.Paragraph style={{ marginBottom: 0 }}>
+          Bạn không thao tác trong thời gian dài. Hệ thống sẽ tự đăng xuất sau{' '}
+          <Typography.Text strong type="danger">{idleCountdown !== null ? fmtCountdown(idleCountdown) : '00:00'}</Typography.Text>{' '}
+          để bảo mật tài khoản.
+        </Typography.Paragraph>
+      </Modal>
     </Layout>
   );
 }

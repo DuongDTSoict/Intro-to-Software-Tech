@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Card, Col, DatePicker, Row, Segmented, Space, Statistic, Table } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
@@ -27,11 +27,13 @@ export default function Dashboard() {
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(13, 'day'), dayjs()]);
   const [s, setS] = useState<any>();
   const [view, setView] = useState<'chart' | 'table'>('chart');
+  const reqRef = useRef(0);
 
   const load = useCallback(() => {
+    const req = ++reqRef.current;
     get('/admin/stats', { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') })
-      .then(setS)
-      .catch((e) => message.error(errorMessage(e)));
+      .then((data) => { if (req === reqRef.current) setS(data); })
+      .catch((e) => { if (req === reqRef.current) message.error(errorMessage(e)); });
   }, [range, message]);
   useEffect(() => {
     load();

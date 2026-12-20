@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Input, Modal, Segmented, Table, Tag } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
@@ -14,17 +14,23 @@ export default function Invoices() {
   const [rows, setRows] = useState<any[]>();
   const [refunding, setRefunding] = useState<any>(null);
   const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState<any>(null);
+  const reqRef = useRef(0);
 
   const load = useCallback(() => {
+    const req = ++reqRef.current;
     setRows(undefined);
-    get('/admin/invoices', { status }).then(setRows);
+    get('/admin/invoices', { status }).then((data) => {
+      if (req === reqRef.current) setRows(data);
+    });
   }, [status]);
   useEffect(() => {
     load();
   }, [load]);
 
   const refund = async () => {
+    setSaving(true);
     try {
       await post(`/admin/invoices/${refunding.id}/refund`, { reason });
       message.success('Đã duyệt hoàn tiền');
@@ -33,6 +39,8 @@ export default function Invoices() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -58,13 +66,13 @@ export default function Invoices() {
             render: (_, i) => (
               <>
                 <Button size="small" type="link" icon={<PrinterOutlined />} onClick={() => setPrinting(i)} />
-                {i.status === 'PAID' && <Button size="small" danger type="link" onClick={() => setRefunding(i)}>Hoàn tiền</Button>}
+                {i.status === 'PAID' && <Button size="small" danger type="link" onClick={() => { setReason(''); setRefunding(i); }}>Hoàn tiền</Button>}
               </>
             ),
           },
         ]}
       />
-      <Modal open={!!refunding} title={`Duyệt hoàn tiền HD${String(refunding?.id ?? '').padStart(6, '0')}`} okText="Duyệt hoàn tiền" okButtonProps={{ danger: true, disabled: !reason.trim() }} onOk={refund} onCancel={() => setRefunding(null)}>
+      <Modal open={!!refunding} title={`Duyệt hoàn tiền HD${String(refunding?.id ?? '').padStart(6, '0')}`} okText="Duyệt hoàn tiền" okButtonProps={{ danger: true, disabled: !reason.trim() }} confirmLoading={saving} onOk={refund} onCancel={() => { setRefunding(null); setReason(''); }}>
         <p>
           Hoàn {money((refunding?.total ?? 0) - (refunding?.discount ?? 0))} cho {refunding?.visit.patient.fullName}. Chỉ định cận lâm sàng chưa làm sẽ bị hủy; thuốc chưa phát được trả lại kho.
         </p>

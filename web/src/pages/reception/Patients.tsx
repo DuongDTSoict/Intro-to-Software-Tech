@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Form, Input, Modal, Table, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { errorMessage, get, post, put } from '../../api';
@@ -12,8 +12,15 @@ export default function ReceptionPatients() {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<any[]>();
   const [editing, setEditing] = useState<any>(null);
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
-  const load = useCallback((query = q) => get('/reception/patients', { q: query }).then(setRows), [q]);
+  const reqRef = useRef(0);
+  const load = useCallback((query = q) => {
+    const req = ++reqRef.current;
+    get('/reception/patients', { q: query }).then((data) => {
+      if (req === reqRef.current) setRows(data);
+    });
+  }, [q]);
   useEffect(() => {
     load('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -26,6 +33,7 @@ export default function ReceptionPatients() {
   };
   const save = async () => {
     const v = fromFormValues(await form.validateFields());
+    setSaving(true);
     try {
       const p = editing.id ? await put(`/reception/patients/${editing.id}`, v) : await post('/reception/patients', v);
       message.success(editing.id ? 'Đã cập nhật hồ sơ' : `Đã lập hồ sơ ${p.code}`);
@@ -33,6 +41,8 @@ export default function ReceptionPatients() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -59,7 +69,7 @@ export default function ReceptionPatients() {
           { title: '', render: (_, p) => <Button size="small" onClick={() => open(p)}>Sửa</Button> },
         ]}
       />
-      <Modal open={!!editing} title={editing?.id ? `Hồ sơ ${editing.code}` : 'Lập hồ sơ mới'} onOk={save} onCancel={() => setEditing(null)} okText="Lưu" width={760} destroyOnHidden>
+      <Modal open={!!editing} title={editing?.id ? `Hồ sơ ${editing.code}` : 'Lập hồ sơ mới'} onOk={save} confirmLoading={saving} onCancel={() => setEditing(null)} okText="Lưu" width={760} destroyOnHidden>
         <PatientForm form={form} initial={editing} />
       </Modal>
     </>

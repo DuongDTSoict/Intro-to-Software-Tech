@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Form, Input, InputNumber, Modal, Segmented, Select, Space, Table, Tag, Typography, Upload } from 'antd';
 import { CheckOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
@@ -28,8 +28,14 @@ export default function LabOrders() {
   const [autoConclusion, setAutoConclusion] = useState(true);
   const tpl: LabTemplate | null = current ? findTemplate(current.service.name) : null;
   const gender = current?.visit.patient.gender;
+  const reqRef = useRef(0);
 
-  const load = useCallback(() => get('/doctor/lab-orders', { status: tab }).then(setRows), [tab]);
+  const load = useCallback(() => {
+    const req = ++reqRef.current;
+    get('/doctor/lab-orders', { status: tab }).then((data) => {
+      if (req === reqRef.current) setRows(data);
+    });
+  }, [tab]);
   useEffect(() => {
     setRows(undefined);
     load();
@@ -156,7 +162,7 @@ export default function LabOrders() {
                     width: 90,
                     render: (_, f) => {
                       const flag = flagOf(f, values[f.key], gender);
-                      return flag ? <Tag color={flag === 'L' ? 'blue' : 'red'}>{FLAG_TEXT[flag]}</Tag> : values[f.key] !== undefined && values[f.key] !== null ? <Tag color="green">Bình thường</Tag> : null;
+                      return flag ? <Tag color={flag === 'L' ? 'blue' : 'red'}>{FLAG_TEXT[flag]}</Tag> : values[f.key] !== undefined && values[f.key] !== null && values[f.key] !== '' ? <Tag color="green">Bình thường</Tag> : null;
                     },
                   },
                 ]}
@@ -198,6 +204,10 @@ export default function LabOrders() {
             accept=".png,.jpg,.jpeg,.pdf"
             maxCount={1}
             beforeUpload={(f) => {
+              if (!/\.(png|jpe?g|pdf)$/i.test(f.name)) {
+                message.error('Chỉ chấp nhận tệp ảnh (.png, .jpg, .jpeg) hoặc PDF');
+                return Upload.LIST_IGNORE;
+              }
               if (f.size > 10 * 1024 * 1024) {
                 message.error('Tệp tối đa 10 MB');
                 return Upload.LIST_IGNORE;

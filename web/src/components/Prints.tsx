@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Button, Modal } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
 import { ageText, fmtDate, fmtDateTime, genderText, money, rxUsageText } from '../format';
@@ -125,21 +126,24 @@ export function InvoiceDoc({ invoice }: { invoice: any }) {
 /** Hộp xem trước bản in; nút In dùng hộp thoại in của trình duyệt (có thể chọn "Lưu dưới dạng PDF"). */
 export function PrintModal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
   return (
-    <Modal
-      open={open}
-      onCancel={onClose}
-      title={title}
-      width={760}
-      footer={[
-        <Button key="close" onClick={onClose}>
-          Đóng
-        </Button>,
-        <Button key="print" type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
-          In / Lưu PDF
-        </Button>,
-      ]}
-    >
-      <div className="print-area">{children}</div>
-    </Modal>
+    <>
+      <Modal
+        open={open}
+        onCancel={onClose}
+        title={title}
+        width={760}
+        footer={[
+          <Button key="close" onClick={onClose}>
+            Đóng
+          </Button>,
+          <Button key="print" type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
+            In / Lưu PDF
+          </Button>,
+        ]}
+      >
+        <div className="print-area">{children}</div>
+      </Modal>
+      {open && createPortal(<div className="print-portal">{children}</div>, document.body)}
+    </>
   );
 }

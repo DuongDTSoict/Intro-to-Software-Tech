@@ -139,6 +139,7 @@ export default function Intro() {
   const mobile = !Grid.useBreakpoint().md;
   const [info, setInfo] = useState<Info>();
   const [menu, setMenu] = useState(false);
+  const [imgErr, setImgErr] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     get('/catalog/public').then(setInfo).catch(() => setInfo({ doctors: [], specialties: [], services: [] }));
@@ -353,7 +354,9 @@ export default function Intro() {
                 <div key={d.id} className="intro-doctor">
                   <div className="intro-avatar">
                     {initials(d.fullName)}
-                    <img src={`/doctors/${d.id}.jpg`} alt={d.fullName} loading="lazy" onError={(e) => e.currentTarget.remove()} />
+                    {!imgErr[d.id] && (
+                      <img src={`/doctors/${d.id}.jpg`} alt={d.fullName} loading="lazy" onError={() => setImgErr((m) => ({ ...m, [d.id]: true }))} />
+                    )}
                   </div>
                   <div className="intro-doctor-title">{d.title}</div>
                   <h3>{d.fullName}</h3>

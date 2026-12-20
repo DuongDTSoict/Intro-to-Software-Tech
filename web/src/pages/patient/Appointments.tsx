@@ -13,12 +13,14 @@ export default function MyAppointments() {
   const [rows, setRows] = useState<any[]>();
   const [cancelling, setCancelling] = useState<any>(null);
   const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
   const load = useCallback(() => get('/me/appointments').then(setRows), []);
   useEffect(() => {
     load();
   }, [load]);
 
   const cancel = async () => {
+    setSaving(true);
     try {
       await post(`/me/appointments/${cancelling.id}/cancel`, { reason });
       message.success('Đã hủy lịch hẹn. Khung giờ đã được mở lại.');
@@ -27,6 +29,8 @@ export default function MyAppointments() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -51,7 +55,7 @@ export default function MyAppointments() {
               if (a.status !== 'BOOKED') return null;
               const hoursLeft = dayjs(`${a.date.slice(0, 10)} ${a.slot}`).diff(dayjs(), 'minute') / 60;
               return hoursLeft >= 1 ? (
-                <Button danger size="small" onClick={() => setCancelling(a)}>
+                <Button danger size="small" onClick={() => { setReason(''); setCancelling(a); }}>
                   Hủy lịch
                 </Button>
               ) : (
@@ -61,7 +65,7 @@ export default function MyAppointments() {
           },
         ]}
       />
-      <Modal open={!!cancelling} title="Hủy lịch hẹn" okText="Xác nhận hủy" okButtonProps={{ danger: true, disabled: !reason.trim() }} onOk={cancel} onCancel={() => setCancelling(null)}>
+      <Modal open={!!cancelling} title="Hủy lịch hẹn" okText="Xác nhận hủy" okButtonProps={{ danger: true, disabled: !reason.trim() }} confirmLoading={saving} onOk={cancel} onCancel={() => { setCancelling(null); setReason(''); }}>
         <p>
           Hủy lịch {cancelling?.slot} ngày {fmtDate(cancelling?.date)} với BS {cancelling?.doctor.fullName}?
         </p>

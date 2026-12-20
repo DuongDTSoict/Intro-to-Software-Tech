@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Badge, Button, DatePicker, Input, Modal, Select, Space, Table, Tabs, Typography } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
@@ -22,15 +22,18 @@ export default function ReceptionAppointments() {
   const [moving, setMoving] = useState<any>(null);
   const [cancelling, setCancelling] = useState<any>(null);
   const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const reqRef = useRef(0);
 
   const load = useCallback(() => {
+    const req = ++reqRef.current;
     setRows(undefined);
     get('/reception/appointments', { date: date.format('YYYY-MM-DD'), doctorId })
-      .then(setRows)
-      .catch((e) => { message.error(errorMessage(e)); setRows([]); });
+      .then((data) => { if (req === reqRef.current) setRows(data); })
+      .catch((e) => { if (req === reqRef.current) { message.error(errorMessage(e)); setRows([]); } });
     get('/reception/appointments-affected')
-      .then(setAffected)
-      .catch(() => setAffected([]));
+      .then((data) => { if (req === reqRef.current) setAffected(data); })
+      .catch(() => { if (req === reqRef.current) setAffected([]); });
   }, [date, doctorId, message]);
   useEffect(() => {
     load();
@@ -41,6 +44,7 @@ export default function ReceptionAppointments() {
   }, []);
 
   const cancel = async () => {
+    setSaving(true);
     try {
       await post(`/reception/appointments/${cancelling.id}/cancel`, { reason });
       message.success('Đã hủy lịch hẹn');
@@ -49,6 +53,8 @@ export default function ReceptionAppointments() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -65,7 +71,7 @@ export default function ReceptionAppointments() {
         a.status === 'BOOKED' && (
           <Space size={4}>
             <Button size="small" onClick={() => setMoving(a)}>Đổi giờ</Button>
-            <Button size="small" danger type="text" onClick={() => setCancelling(a)}>Hủy</Button>
+            <Button size="small" danger type="text" onClick={() => { setReason(''); setCancelling(a); }}>Hủy</Button>
           </Space>
         ),
     },
@@ -103,7 +109,7 @@ export default function ReceptionAppointments() {
       />
       <BookModal open={booking} onClose={() => setBooking(false)} onDone={load} />
       <RescheduleModal appt={moving} onClose={() => setMoving(null)} onDone={load} />
-      <Modal open={!!cancelling} title="Hủy lịch hẹn" okText="Xác nhận hủy" okButtonProps={{ danger: true, disabled: !reason.trim() }} onOk={cancel} onCancel={() => { setCancelling(null); setReason(''); }}>
+      <Modal open={!!cancelling} title="Hủy lịch hẹn" okText="Xác nhận hủy" okButtonProps={{ danger: true, disabled: !reason.trim() }} confirmLoading={saving} onOk={cancel} onCancel={() => { setCancelling(null); setReason(''); }}>
         <p>
           {cancelling?.patient.fullName} · {cancelling?.slot} {fmtDate(cancelling?.date)}
         </p>
@@ -119,6 +125,7 @@ function BookModal({ open, onClose, onDone }: { open: boolean; onClose: () => vo
   const [choice, setChoice] = useState<Choice>({});
   const [reason, setReason] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (open) {
       setPatientId(undefined);
@@ -127,6 +134,7 @@ function BookModal({ open, onClose, onDone }: { open: boolean; onClose: () => vo
     }
   }, [open]);
   const submit = async () => {
+    setSaving(true);
     try {
       const a = await post('/reception/appointments', { patientId, doctorId: choice.doctorId, date: choice.date, slot: choice.slot, reason });
       message.success(`Đã đặt lịch ${a.slot} ${fmtDate(a.date)} cho ${a.patient.fullName}`);
@@ -138,10 +146,12 @@ function BookModal({ open, onClose, onDone }: { open: boolean; onClose: () => vo
         setChoice((c) => ({ ...c, slot: undefined }));
         setReloadKey((k) => k + 1);
       }
+    } finally {
+      setSaving(false);
     }
   };
   return (
-    <Modal open={open} title="Đặt lịch hộ" onCancel={onClose} onOk={submit} okText="Đặt lịch" width={760} okButtonProps={{ disabled: !patientId || !choice.slot }} destroyOnHidden>
+    <Modal open={open} title="Đặt lịch hộ" onCancel={onClose} onOk={submit} confirmLoading={saving} okText="Đặt lịch" width={760} okButtonProps={{ disabled: !patientId || !choice.slot }} destroyOnHidden>
       <Space direction="vertical" style={{ width: '100%' }} size="middle">
         <PatientSelect value={patientId} onChange={(id) => setPatientId(id)} />
         <SlotPicker value={choice} onChange={setChoice} reloadKey={reloadKey} />
@@ -155,10 +165,12 @@ function RescheduleModal({ appt, onClose, onDone }: { appt: any; onClose: () => 
   const { message } = App.useApp();
   const [choice, setChoice] = useState<Choice>({});
   const [reloadKey, setReloadKey] = useState(0);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (appt) setChoice({ specialtyId: appt.doctor.specialtyId, doctorId: appt.doctorId });
   }, [appt]);
   const submit = async () => {
+    setSaving(true);
     try {
       await post(`/reception/appointments/${appt.id}/reschedule`, { doctorId: choice.doctorId, date: choice.date, slot: choice.slot });
       message.success('Đã đổi giờ hẹn');
@@ -170,10 +182,12 @@ function RescheduleModal({ appt, onClose, onDone }: { appt: any; onClose: () => 
         setChoice((c) => ({ ...c, slot: undefined }));
         setReloadKey((k) => k + 1);
       }
+    } finally {
+      setSaving(false);
     }
   };
   return (
-    <Modal open={!!appt} title={`Đổi giờ hẹn · ${appt?.patient.fullName}`} onCancel={onClose} onOk={submit} okText="Đổi giờ" width={760} okButtonProps={{ disabled: !choice.slot }} destroyOnHidden>
+    <Modal open={!!appt} title={`Đổi giờ hẹn · ${appt?.patient.fullName}`} onCancel={onClose} onOk={submit} confirmLoading={saving} okText="Đổi giờ" width={760} okButtonProps={{ disabled: !choice.slot }} destroyOnHidden>
       <Typography.Paragraph type="secondary">
         Lịch hiện tại: {appt?.slot} {fmtDate(appt?.date)} · BS {appt?.doctor.fullName}
       </Typography.Paragraph>

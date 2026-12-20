@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Card, Checkbox, DatePicker, Empty, Form, Modal, Popconfirm, Select, Space, Table, Tag, TimePicker, Typography } from 'antd';
 import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
@@ -23,11 +23,16 @@ export default function Schedules() {
   const [staff, setStaff] = useState<any[]>([]);
   const [rooms, setRooms] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const reqRef = useRef(0);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => weekStart.add(i, 'day')), [weekStart]);
   const load = useCallback(() => {
-    get('/admin/schedules', { from: weekStart.format('YYYY-MM-DD'), to: weekStart.add(6, 'day').format('YYYY-MM-DD') }).then(setRows);
+    const req = ++reqRef.current;
+    get('/admin/schedules', { from: weekStart.format('YYYY-MM-DD'), to: weekStart.add(6, 'day').format('YYYY-MM-DD') }).then((data) => {
+      if (req === reqRef.current) setRows(data);
+    });
   }, [weekStart]);
   useEffect(() => {
     load();
@@ -45,6 +50,7 @@ export default function Schedules() {
 
   const save = async () => {
     const v = await form.validateFields();
+    setSaving(true);
     try {
       const r = await post('/admin/schedules', {
         staffId: v.staffId,
@@ -60,6 +66,8 @@ export default function Schedules() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
   const remove = async (id: number) => {
@@ -135,7 +143,7 @@ export default function Schedules() {
           Bấm vào một ca để xóa. Bệnh nhân chỉ đặt được khung giờ 15 phút nằm trong ca làm việc.
         </Typography.Paragraph>
       </Card>
-      <Modal open={open} title="Xếp ca làm việc" okText="Tạo ca" onOk={save} onCancel={() => setOpen(false)} destroyOnHidden>
+      <Modal open={open} title="Xếp ca làm việc" okText="Tạo ca" onOk={save} confirmLoading={saving} onCancel={() => setOpen(false)} destroyOnHidden>
         <Form form={form} layout="vertical">
           <Form.Item name="staffId" label="Bác sĩ" rules={[{ required: true }]}>
             <Select showSearch optionFilterProp="label" options={staff.map((s) => ({ value: s.id, label: `${s.fullName} · ${s.specialty?.name ?? ''}` }))} />
@@ -146,7 +154,7 @@ export default function Schedules() {
           <Form.Item name="range" label="Từ ngày – đến ngày" rules={[{ required: true }]}>
             <DatePicker.RangePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="weekdays" label="Các thứ trong tuần">
+          <Form.Item name="weekdays" label="Các thứ trong tuần" rules={[{ required: true, type: 'array', min: 1, message: 'Chọn ít nhất một thứ trong tuần' }]}>
             <Checkbox.Group options={WEEKDAYS} />
           </Form.Item>
           <Form.Item name="time" label="Giờ làm" rules={[{ required: true }]}>

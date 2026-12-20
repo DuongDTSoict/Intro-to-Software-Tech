@@ -11,8 +11,10 @@ export default function Profiles() {
   const { message } = App.useApp();
   const [profiles, setProfiles] = useState<any[]>([]);
   const [editing, setEditing] = useState<any>(null); // null: đóng, {}: thêm mới
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   const [pwOpen, setPwOpen] = useState(false);
+  const [pwSaving, setPwSaving] = useState(false);
   const [pwForm] = Form.useForm();
   const load = useCallback(() => get('/me/profiles').then(setProfiles), []);
   useEffect(() => {
@@ -26,6 +28,7 @@ export default function Profiles() {
   };
   const save = async () => {
     const v = fromFormValues(await form.validateFields());
+    setSaving(true);
     try {
       if (editing.id) await put(`/me/profiles/${editing.id}`, v);
       else await post('/me/profiles', v);
@@ -34,17 +37,22 @@ export default function Profiles() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setSaving(false);
     }
   };
   const changePw = async () => {
     const v = await pwForm.validateFields();
+    setPwSaving(true);
     try {
-      await post('/auth/change-password', v);
+      await post('/auth/change-password', { oldPassword: v.oldPassword, newPassword: v.newPassword });
       message.success('Đã đổi mật khẩu');
       setPwOpen(false);
       pwForm.resetFields();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setPwSaving(false);
     }
   };
 
@@ -85,16 +93,32 @@ export default function Profiles() {
           </Col>
         ))}
       </Row>
-      <Modal open={!!editing} title={editing?.id ? 'Sửa hồ sơ' : 'Thêm hồ sơ người thân'} onOk={save} onCancel={() => setEditing(null)} okText="Lưu" width={720} destroyOnHidden>
+      <Modal open={!!editing} title={editing?.id ? 'Sửa hồ sơ' : 'Thêm hồ sơ người thân'} onOk={save} confirmLoading={saving} onCancel={() => setEditing(null)} okText="Lưu" width={720} destroyOnHidden>
         <PatientForm form={form} withRelation={!editing?.id || !!editing?.relation} initial={editing} />
       </Modal>
-      <Modal open={pwOpen} title="Đổi mật khẩu" onOk={changePw} onCancel={() => setPwOpen(false)} okText="Đổi">
+      <Modal open={pwOpen} title="Đổi mật khẩu" onOk={changePw} confirmLoading={pwSaving} onCancel={() => { setPwOpen(false); pwForm.resetFields(); }} okText="Đổi" destroyOnHidden>
         <Form form={pwForm} layout="vertical">
-          <Form.Item name="oldPassword" label="Mật khẩu hiện tại" rules={[{ required: true }]}>
-            <Input.Password />
+          <Form.Item name="oldPassword" label="Mật khẩu hiện tại" rules={[{ required: true, message: 'Nhập mật khẩu hiện tại' }]}>
+            <Input.Password autoComplete="current-password" />
           </Form.Item>
           <Form.Item name="newPassword" label="Mật khẩu mới" rules={[{ required: true, min: 6, message: 'Tối thiểu 6 ký tự' }]}>
-            <Input.Password />
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="confirmPassword"
+            label="Xác nhận mật khẩu mới"
+            dependencies={['newPassword']}
+            rules={[
+              { required: true, message: 'Nhập lại mật khẩu mới' },
+              ({ getFieldValue }) => ({
+                validator(_, val) {
+                  if (!val || getFieldValue('newPassword') === val) return Promise.resolve();
+                  return Promise.reject(new Error('Mật khẩu xác nhận không khớp'));
+                },
+              }),
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
           </Form.Item>
         </Form>
       </Modal>

@@ -2,7 +2,8 @@ import { Controller, Get, Param, ParseIntPipe, Query } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { AppointmentService } from './appointment.service';
 import { dateOnly, todayStr } from '../common/util';
-import { Public } from '../common/auth';
+import { AuthUser, CurrentUser, Public } from '../common/auth';
+import { Role } from '../common/constants';
 
 /** Danh mục dùng chung cho mọi vai trò đã đăng nhập: chuyên khoa, bác sĩ, khung giờ trống, bảng giá. */
 @Controller('catalog')
@@ -78,7 +79,24 @@ export class CatalogController {
   }
 
   @Get('medicines')
-  async medicines() {
+  async medicines(@CurrentUser() user: AuthUser) {
+    if (user.role === Role.PATIENT) {
+      return this.prisma.medicine.findMany({
+        where: { active: true },
+        select: {
+          id: true,
+          name: true,
+          activeIngredient: true,
+          strength: true,
+          unit: true,
+          doseUnit: true,
+          dosesPerUnit: true,
+          price: true,
+          active: true,
+        },
+        orderBy: { name: 'asc' },
+      });
+    }
     const meds = await this.prisma.medicine.findMany({
       where: { active: true },
       include: { lots: { where: { quantity: { gt: 0 }, expiry: { gte: dateOnly(todayStr()) } } } },
@@ -86,7 +104,7 @@ export class CatalogController {
     });
     return meds.map(({ lots, ...m }) => ({
       ...m,
-      available: lots.reduce((s, l) => s + l.quantity, 0) - m.reserved,
+      available: Math.max(0, lots.reduce((s, l) => s + l.quantity, 0) - m.reserved),
     }));
   }
 

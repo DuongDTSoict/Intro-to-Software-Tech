@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Empty, List, Popconfirm, Row, Segmented, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
@@ -13,8 +13,14 @@ export default function Dispense() {
   const [rows, setRows] = useState<any[]>();
   const [selectedId, setSelectedId] = useState<number>();
   const [checked, setChecked] = useState<number[]>([]);
+  const reqRef = useRef(0);
 
-  const load = useCallback(() => get('/pharmacy/prescriptions', { status: tab }).then(setRows), [tab]);
+  const load = useCallback(() => {
+    const req = ++reqRef.current;
+    get('/pharmacy/prescriptions', { status: tab }).then((data) => {
+      if (req === reqRef.current) setRows(data);
+    });
+  }, [tab]);
   useEffect(() => {
     setRows(undefined);
     load();
