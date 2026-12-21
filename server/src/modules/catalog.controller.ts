@@ -1,7 +1,7 @@
 import { Controller, Get, Param, ParseIntPipe, Query } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { AppointmentService } from './appointment.service';
-import { dateOnly, todayStr } from '../common/util';
+import { dateOnly, posInt, todayStr } from '../common/util';
 import { AuthUser, CurrentUser, Public } from '../common/auth';
 import { Role } from '../common/constants';
 
@@ -44,7 +44,7 @@ export class CatalogController {
         active: true,
         doctorType: 'EXAM',
         account: { role: 'DOCTOR', status: 'ACTIVE' },
-        ...(specialtyId ? { specialtyId: Number(specialtyId) } : {}),
+        ...(specialtyId ? { specialtyId: posInt(specialtyId, 'specialtyId') } : {}),
       },
       select: { id: true, fullName: true, title: true, specialtyId: true, specialty: { select: { name: true } } },
       orderBy: { fullName: 'asc' },

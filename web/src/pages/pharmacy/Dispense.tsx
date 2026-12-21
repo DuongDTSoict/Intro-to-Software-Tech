@@ -13,14 +13,15 @@ export default function Dispense() {
   const [rows, setRows] = useState<any[]>();
   const [selectedId, setSelectedId] = useState<number>();
   const [checked, setChecked] = useState<number[]>([]);
+  const [dispensing, setDispensing] = useState(false);
   const reqRef = useRef(0);
 
   const load = useCallback(() => {
     const req = ++reqRef.current;
-    get('/pharmacy/prescriptions', { status: tab }).then((data) => {
-      if (req === reqRef.current) setRows(data);
-    });
-  }, [tab]);
+    get('/pharmacy/prescriptions', { status: tab })
+      .then((data) => { if (req === reqRef.current) setRows(data); })
+      .catch((e) => { if (req === reqRef.current) { message.error(errorMessage(e)); setRows([]); } });
+  }, [tab, message]);
   useEffect(() => {
     setRows(undefined);
     load();
@@ -33,6 +34,8 @@ export default function Dispense() {
   useEffect(() => setChecked([]), [rx?.id]);
 
   const dispense = async () => {
+    if (!rx || dispensing) return;
+    setDispensing(true);
     try {
       const r = await post(`/pharmacy/prescriptions/${rx.id}/dispense`);
       modal.success({
@@ -45,6 +48,8 @@ export default function Dispense() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setDispensing(false);
     }
   };
 
@@ -82,7 +87,7 @@ export default function Dispense() {
             <Card><Empty description="Chọn một đơn thuốc" /></Card>
           ) : (
             <Card size="small" title={`Đơn thuốc DT${String(rx.id).padStart(6, '0')}`}>
-              {rx.visit.patient.allergies && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={<>Bệnh nhân dị ứng: <b>{rx.visit.patient.allergies}</b></>} />}
+              {rx.visit.patient.allergies && <Alert type="error" showIcon style={{ marginBottom: 12 }} title={<>Bệnh nhân dị ứng: <b>{rx.visit.patient.allergies}</b></>} />}
               <Descriptions size="small" column={{ xs: 1, md: 2 }} style={{ marginBottom: 12 }}>
                 <Descriptions.Item label="Bệnh nhân">{rx.visit.patient.fullName} · {genderText(rx.visit.patient.gender)} {ageText(rx.visit.patient.dob)}</Descriptions.Item>
                 <Descriptions.Item label="Bác sĩ kê">{rx.visit.doctor.fullName}</Descriptions.Item>
@@ -107,8 +112,8 @@ export default function Dispense() {
               {tab === 'PAID' && (
                 <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <Typography.Text type="secondary">Hệ thống tự chọn lô có hạn dùng gần nhất; lô hết hạn không được phát.</Typography.Text>
-                  <Popconfirm title="Xác nhận đã đối chiếu đơn và phát đủ thuốc?" onConfirm={dispense} disabled={checked.length !== items.length}>
-                    <Button type="primary" size="large" disabled={checked.length !== items.length}>
+                  <Popconfirm title="Xác nhận đã đối chiếu đơn và phát đủ thuốc?" onConfirm={dispense} disabled={checked.length !== items.length || dispensing}>
+                    <Button type="primary" size="large" loading={dispensing} disabled={checked.length !== items.length || dispensing}>
                       Xác nhận phát thuốc ({checked.length}/{items.length})
                     </Button>
                   </Popconfirm>

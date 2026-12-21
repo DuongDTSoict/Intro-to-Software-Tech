@@ -1,13 +1,17 @@
 import { BadRequestException } from '@nestjs/common';
 
 const pad = (n: number) => String(n).padStart(2, '0');
+export const VN_OFFSET_MS = 7 * 3600_000;
+export const INT_MAX = 2_147_483_647;
+export const INT_MIN = -2_147_483_648;
 
-/** Ngày hôm nay theo giờ máy chủ, dạng YYYY-MM-DD. */
+/** Ngày hôm nay theo giờ Việt Nam (GMT+7), dạng YYYY-MM-DD (độc lập múi giờ OS). */
 export function todayStr(d = new Date()): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const vn = new Date(d.getTime() + VN_OFFSET_MS);
+  return `${vn.getUTCFullYear()}-${pad(vn.getUTCMonth() + 1)}-${pad(vn.getUTCDate())}`;
 }
 
-function parseYmd(s: string): [number, number, number] {
+export function parseYmd(s: string): [number, number, number] {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new BadRequestException('Ngày không hợp lệ (YYYY-MM-DD)');
   const [y, mo, d] = s.split('-').map(Number);
   const check = new Date(Date.UTC(y, mo - 1, d));
@@ -17,16 +21,24 @@ function parseYmd(s: string): [number, number, number] {
   return [y, mo, d];
 }
 
-/** Đầu ngày (00:00:00.000) theo giờ cục bộ của máy chủ, khớp todayStr(). */
-export function localDayStart(s: string): Date {
-  const [y, mo, d] = parseYmd(s);
-  return new Date(y, mo - 1, d, 0, 0, 0, 0);
+export function parseHhMm(hhmm: unknown, label = 'Giờ'): [number, number] {
+  if (typeof hhmm !== 'string' || !/^([01]\d|2[0-3]):([0-5]\d)$/.test(hhmm)) {
+    throw new BadRequestException(`${label} không hợp lệ (HH:MM)`);
+  }
+  const [h, m] = hhmm.split(':').map(Number);
+  return [h, m];
 }
 
-/** Đầu ngày kế tiếp (00:00:00.000) theo giờ cục bộ của máy chủ (dùng làm cận trên exclusive). */
+/** Đầu ngày (00:00:00.000) theo giờ Việt Nam (GMT+7), khớp todayStr(). */
+export function localDayStart(s: string): Date {
+  const [y, mo, d] = parseYmd(s);
+  return new Date(Date.UTC(y, mo - 1, d, 0, 0, 0, 0) - VN_OFFSET_MS);
+}
+
+/** Đầu ngày kế tiếp (00:00:00.000) theo giờ Việt Nam (GMT+7) — cận trên exclusive. */
 export function localDayEndExclusive(s: string): Date {
   const [y, mo, d] = parseYmd(s);
-  return new Date(y, mo - 1, d + 1, 0, 0, 0, 0);
+  return new Date(Date.UTC(y, mo - 1, d + 1, 0, 0, 0, 0) - VN_OFFSET_MS);
 }
 
 /** Cột @db.Date: lưu nửa đêm UTC của ngày đó. */
@@ -40,7 +52,7 @@ export function dateToStr(d: Date): string {
 }
 
 export function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map(Number);
+  const [h, m] = parseHhMm(hhmm);
   return h * 60 + m;
 }
 
@@ -48,11 +60,11 @@ export function fromMinutes(min: number): string {
   return `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
 }
 
-/** Thời điểm cục bộ của một khung giờ trong ngày. */
+/** Thời điểm theo giờ Việt Nam (GMT+7) của một khung giờ trong ngày. */
 export function slotDateTime(date: string, slot: string): Date {
-  const [y, mo, d] = date.split('-').map(Number);
-  const [h, mi] = slot.split(':').map(Number);
-  return new Date(y, mo - 1, d, h, mi);
+  const [y, mo, d] = parseYmd(date);
+  const [h, mi] = parseHhMm(slot, 'Khung giờ');
+  return new Date(Date.UTC(y, mo - 1, d, h, mi, 0, 0) - VN_OFFSET_MS);
 }
 
 export function required<T>(value: T | undefined | null, message: string): T {
@@ -62,25 +74,62 @@ export function required<T>(value: T | undefined | null, message: string): T {
   return value;
 }
 
-export function toInt(v: unknown, name: string): number {
+export function reqStr(value: unknown, message: string, maxLen = 2000): string {
+  if (typeof value !== 'string') throw new BadRequestException(message);
+  const s = value.trim();
+  if (!s) throw new BadRequestException(message);
+  if (s.length > maxLen) throw new BadRequestException(`Nội dung vượt quá ${maxLen} ký tự`);
+  return s;
+}
+
+export function optStr(value: unknown, maxLen = 2000): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new BadRequestException('Giá trị văn bản không hợp lệ');
+  const s = value.trim();
+  if (!s) return null;
+  if (s.length > maxLen) throw new BadRequestException(`Nội dung vượt quá ${maxLen} ký tự`);
+  return s;
+}
+
+export function reqArr<T = unknown>(value: unknown, message: string): T[] {
+  if (!Array.isArray(value)) throw new BadRequestException(message);
+  return value as T[];
+}
+
+export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function parseStrictInt(v: unknown, name: string): number {
+  if (typeof v === 'boolean' || typeof v === 'object' || v === null || v === undefined || v === '') {
+    throw new BadRequestException(`${name} không hợp lệ`);
+  }
+  if (typeof v === 'string' && !v.trim()) throw new BadRequestException(`${name} không hợp lệ`);
   const n = Number(v);
-  if (!Number.isInteger(n)) throw new BadRequestException(`${name} không hợp lệ`);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < INT_MIN || n > INT_MAX) {
+    throw new BadRequestException(`${name} phải là số nguyên hợp lệ`);
+  }
   return n;
 }
 
+export function toInt(v: unknown, name: string): number {
+  return parseStrictInt(v, name);
+}
+
 export function nonNegInt(v: unknown, name: string): number {
-  const n = Number(v);
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
-    throw new BadRequestException(`${name} phải là số nguyên không âm`);
-  }
+  const n = parseStrictInt(v, name);
+  if (n < 0) throw new BadRequestException(`${name} phải là số nguyên không âm`);
   return n;
 }
 
 export function posInt(v: unknown, name: string): number {
-  const n = Number(v);
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
-    throw new BadRequestException(`${name} phải là số nguyên dương`);
-  }
+  const n = parseStrictInt(v, name);
+  if (n <= 0) throw new BadRequestException(`${name} phải là số nguyên dương`);
   return n;
 }
 

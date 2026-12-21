@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { App, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Tag } from 'antd';
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { errorMessage, get, post, put } from '../../api';
+import { errorMessage, get, post, put, session } from '../../api';
 import { ageText, fmtDate, genderText } from '../../format';
 import PatientForm, { fromFormValues, toFormValues } from '../../components/PatientForm';
 import { PageHeader } from '../../components/AppLayout';
@@ -16,7 +16,11 @@ export default function Profiles() {
   const [pwOpen, setPwOpen] = useState(false);
   const [pwSaving, setPwSaving] = useState(false);
   const [pwForm] = Form.useForm();
-  const load = useCallback(() => get('/me/profiles').then(setProfiles), []);
+  const load = useCallback(() => {
+    get('/me/profiles')
+      .then(setProfiles)
+      .catch((e) => { message.error(errorMessage(e)); setProfiles([]); });
+  }, [message]);
   useEffect(() => {
     load();
   }, [load]);
@@ -27,11 +31,23 @@ export default function Profiles() {
     form.setFieldsValue(toFormValues(p));
   };
   const save = async () => {
-    const v = fromFormValues(await form.validateFields());
+    let v: any;
+    try {
+      v = fromFormValues(await form.validateFields());
+    } catch {
+      return;
+    }
     setSaving(true);
     try {
-      if (editing.id) await put(`/me/profiles/${editing.id}`, v);
-      else await post('/me/profiles', v);
+      if (editing.id) {
+        await put(`/me/profiles/${editing.id}`, v);
+        if (!editing.relation) {
+          const cur = session.get();
+          if (cur) session.set({ ...cur, user: { ...cur.user, name: v.fullName } });
+        }
+      } else {
+        await post('/me/profiles', v);
+      }
       message.success('Đã lưu hồ sơ');
       setEditing(null);
       load();
@@ -42,10 +58,16 @@ export default function Profiles() {
     }
   };
   const changePw = async () => {
-    const v = await pwForm.validateFields();
+    let v: any;
+    try {
+      v = await pwForm.validateFields();
+    } catch {
+      return;
+    }
     setPwSaving(true);
     try {
-      await post('/auth/change-password', { oldPassword: v.oldPassword, newPassword: v.newPassword });
+      const res = await post('/auth/change-password', { oldPassword: v.oldPassword, newPassword: v.newPassword });
+      if (res?.accessToken) session.set(res);
       message.success('Đã đổi mật khẩu');
       setPwOpen(false);
       pwForm.resetFields();

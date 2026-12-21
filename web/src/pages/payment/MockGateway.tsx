@@ -51,7 +51,7 @@ export default function MockGateway() {
           <Result status="warning" title="Thiếu thông tin giao dịch" subTitle="Hãy mở trang này từ nút “Thanh toán VNPAY” ở màn hình thu tiền." />
         ) : (
           <>
-            {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
+            {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
             <Descriptions column={1} size="small" bordered style={{ marginBottom: 16 }}>
               <Descriptions.Item label="Số tiền"><b style={{ fontSize: 18 }}>{money(amount)}</b></Descriptions.Item>
               <Descriptions.Item label="Nội dung">{p.vnp_OrderInfo}</Descriptions.Item>
@@ -60,7 +60,7 @@ export default function MockGateway() {
             </Descriptions>
             <Typography.Text strong>Chọn phương thức</Typography.Text>
             <Radio.Group value={bank} onChange={(e) => setBank(e.target.value)} style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '8px 0 20px' }} options={BANKS} />
-            <Space style={{ width: '100%' }} direction="vertical">
+            <Space style={{ width: '100%' }} orientation="vertical">
               <Button type="primary" size="large" block icon={<CheckCircleOutlined />} loading={busy === 'ok'} disabled={!!busy} onClick={() => pay(true)}>
                 Xác nhận thanh toán
               </Button>

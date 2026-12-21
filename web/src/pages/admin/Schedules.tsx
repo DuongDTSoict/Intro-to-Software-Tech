@@ -24,22 +24,23 @@ export default function Schedules() {
   const [rooms, setRooms] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removingId, setRemovingId] = useState<number | null>(null);
   const [form] = Form.useForm();
   const reqRef = useRef(0);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => weekStart.add(i, 'day')), [weekStart]);
   const load = useCallback(() => {
     const req = ++reqRef.current;
-    get('/admin/schedules', { from: weekStart.format('YYYY-MM-DD'), to: weekStart.add(6, 'day').format('YYYY-MM-DD') }).then((data) => {
-      if (req === reqRef.current) setRows(data);
-    });
-  }, [weekStart]);
+    get('/admin/schedules', { from: weekStart.format('YYYY-MM-DD'), to: weekStart.add(6, 'day').format('YYYY-MM-DD') })
+      .then((data) => { if (req === reqRef.current) setRows(data); })
+      .catch((e) => { if (req === reqRef.current) { message.error(errorMessage(e)); setRows([]); } });
+  }, [weekStart, message]);
   useEffect(() => {
     load();
   }, [load]);
   useEffect(() => {
-    get('/admin/staff').then((s) => setStaff(s.filter((x: any) => x.account.role === 'DOCTOR' && x.active)));
-    get('/catalog/rooms').then(setRooms);
+    get('/admin/staff').then((s) => setStaff(s.filter((x: any) => x.account.role === 'DOCTOR' && x.active))).catch(() => setStaff([]));
+    get('/catalog/rooms').then(setRooms).catch(() => setRooms([]));
   }, []);
 
   const doctors = useMemo(() => {
@@ -49,7 +50,12 @@ export default function Schedules() {
   }, [rows]);
 
   const save = async () => {
-    const v = await form.validateFields();
+    let v: any;
+    try {
+      v = await form.validateFields();
+    } catch {
+      return;
+    }
     setSaving(true);
     try {
       const r = await post('/admin/schedules', {
@@ -71,12 +77,16 @@ export default function Schedules() {
     }
   };
   const remove = async (id: number) => {
+    if (removingId !== null) return;
+    setRemovingId(id);
     try {
       await del(`/admin/schedules/${id}`);
       message.success('Đã xóa ca. Lịch hẹn bị ảnh hưởng xuất hiện ở mục "Cần đổi lịch" của lễ tân.');
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -123,12 +133,12 @@ export default function Schedules() {
               ...days.map((day) => ({
                 title: <span style={{ textTransform: 'capitalize' }}>{day.format('dd DD/MM')}</span>,
                 render: (_: any, d: any) => (
-                  <Space direction="vertical" size={2}>
+                  <Space orientation="vertical" size={2}>
                     {rows!
                       .filter((r) => r.staffId === d.id && r.date.slice(0, 10) === day.format('YYYY-MM-DD'))
                       .map((r) => (
-                        <Popconfirm key={r.id} title="Xóa ca này?" onConfirm={() => remove(r.id)}>
-                          <Tag color="cyan" style={{ cursor: 'pointer', margin: 0 }}>
+                        <Popconfirm key={r.id} title="Xóa ca này?" onConfirm={() => remove(r.id)} disabled={removingId !== null}>
+                          <Tag color="cyan" style={{ cursor: removingId === r.id ? 'wait' : 'pointer', margin: 0, opacity: removingId === r.id ? 0.5 : 1 }}>
                             {r.startTime}–{r.endTime} · {r.room.code}
                           </Tag>
                         </Popconfirm>

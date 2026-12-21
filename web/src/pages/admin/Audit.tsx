@@ -8,7 +8,7 @@ import { PageHeader } from '../../components/AppLayout';
 
 const FIELD: Record<string, string> = {
   patient: 'Bệnh nhân', email: 'Email', role: 'Vai trò', browser: 'Trình duyệt', status: 'Trạng thái', service: 'Dịch vụ',
-  conclusion: 'Kết luận', reason: 'Lý do', amount: 'Số tiền', total: 'Tổng tiền', room: 'Phòng', roomId: 'Phòng (mã)',
+  conclusion: 'Kết luận', reason: 'Lý do', amount: 'Số tiền', total: 'Tổng tiền', discount: 'Giảm giá', room: 'Phòng', roomId: 'Phòng (mã)',
   queueNo: 'Số thứ tự', priority: 'Ưu tiên', invoice: 'Hóa đơn', quantity: 'Số lượng', staff: 'Nhân viên', active: 'Đang hoạt động',
   txnRef: 'Mã giao dịch', file: 'Tệp', date: 'Ngày', slot: 'Giờ', minStock: 'Tồn tối thiểu', price: 'Giá',
 };
@@ -71,8 +71,11 @@ const ACTION: Record<string, [string, string]> = {
   VNPAY_CREATE: ['Tạo link VNPAY', 'blue'],
   VNPAY_PAID: ['VNPAY xác nhận', 'green'],
   VNPAY_NEEDS_REFUND: ['VNPAY cần hoàn tiền', 'red'],
+  VNPAY_REFUNDED: ['Đã hoàn tiền VNPAY', 'green'],
+  DISCOUNT: ['Giảm giá', 'gold'],
   UPDATE_PURCHASE: ['Sửa đơn thuốc mua', 'gold'],
   RESCHEDULE: ['Đổi giờ hẹn', 'gold'],
+  CHANGE_PASSWORD: ['Đổi mật khẩu', 'cyan'],
 };
 const ENTITY: Record<string, string> = {
   MedicalRecord: 'Bệnh án',
@@ -89,6 +92,8 @@ const ENTITY: Record<string, string> = {
   Batch: 'Lô thuốc',
   Medicine: 'Thuốc',
   Service: 'Dịch vụ',
+  Specialty: 'Chuyên khoa',
+  Room: 'Phòng',
   WorkSchedule: 'Lịch làm việc',
 };
 

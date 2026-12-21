@@ -130,6 +130,9 @@ model Appointment {
   doctor    Staff   @relation(fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   visits Visit[]
+
+  @@index([date, status])
+  @@index([patientId, date])
 }
 
 /// status: WAITING | IN_EXAM | AWAITING_LAB_PAYMENT | AWAITING_RESULTS | AWAITING_PAYMENT
@@ -215,6 +218,9 @@ model LabOrder {
   room          Room?   @relation(fields: [roomId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   performedById Int?
   performedBy   Staff?  @relation(fields: [performedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([visitId])
+  @@index([status, roomId])
 }
 
 /// status: DRAFT | PAID | DISPENSED | NOT_PURCHASED
@@ -241,6 +247,7 @@ model PrescriptionItem {
   purchased       Boolean @default(true) // bệnh nhân có mua phần clinicQuantity tại phòng khám không
   usage           String? @db.NVarChar(500)
   overrideReason  String? @db.NVarChar(500)
+  unitPrice       Int? // đơn giá thuốc chốt tại thời điểm kê đơn
 
   prescriptionId Int
   prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
@@ -280,6 +287,8 @@ model Batch {
   medicine   Medicine @relation(fields: [medicineId], references: [id])
 
   txns StockTxn[]
+
+  @@index([medicineId, expiry])
 }
 
 /// type: IMPORT | DISPENSE | DISPOSE | ADJUST
@@ -295,6 +304,9 @@ model StockTxn {
   batch   Batch @relation(fields: [batchId], references: [id])
   staffId Int
   staff   Staff @relation(fields: [staffId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([batchId])
+  @@index([createdAt])
 }
 
 /// type: LAB | FINAL; status: PENDING | PAID | CANCELLED | REFUNDED
@@ -314,6 +326,9 @@ model Invoice {
 
   items InvoiceItem[]
   txns  PaymentTxn[]
+
+  @@index([visitId])
+  @@index([status, paidAt])
 }
 
 /// kind: EXAM | LAB | MEDICINE
@@ -329,7 +344,8 @@ model InvoiceItem {
   invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 }
 
-/// type: PAY | REFUND; method: CASH | VNPAY; status: SUCCESS | PENDING | FAILED
+/// type: PAY | REFUND; method: CASH | VNPAY; status: SUCCESS | SUCCESS_NEEDS_REFUND | REFUNDED | PENDING | FAILED | EXPIRED
+/// REFUNDED: giao dịch SUCCESS_NEEDS_REFUND đã được quản trị viên hoàn tiền cho khách
 model PaymentTxn {
   id           Int      @id @default(autoincrement())
   type         String
@@ -337,7 +353,7 @@ model PaymentTxn {
   txnRef       String   @unique
   amount       Int
   responseCode String?
-  status       String // SUCCESS | PENDING | FAILED | EXPIRED
+  status       String // SUCCESS | SUCCESS_NEEDS_REFUND | PENDING | FAILED | EXPIRED
   createdAt    DateTime @default(now())
   expiresAt    DateTime? // đường dẫn VNPAY hết hạn sau 15 phút
   bankCode     String?

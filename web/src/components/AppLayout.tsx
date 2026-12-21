@@ -25,7 +25,7 @@ import {
 } from '@ant-design/icons';
 import { useAuth } from '../auth';
 import { ROLE } from '../labels';
-import { errorMessage, post, type AuthUser } from '../api';
+import { errorMessage, post, session, type AuthUser, type Session } from '../api';
 import Brand from './Brand';
 
 interface Item {
@@ -93,10 +93,16 @@ export default function AppLayout() {
   if (!user) return null;
 
   const changePw = async () => {
-    const v = await pwForm.validateFields();
+    let v: any;
+    try {
+      v = await pwForm.validateFields();
+    } catch {
+      return;
+    }
     setPwSaving(true);
     try {
-      await post('/auth/change-password', { oldPassword: v.oldPassword, newPassword: v.newPassword });
+      const res = await post<Session | { ok: true }>('/auth/change-password', { oldPassword: v.oldPassword, newPassword: v.newPassword });
+      if (res && 'accessToken' in res && res.accessToken) session.set(res);
       message.success('Đã đổi mật khẩu');
       setPwOpen(false);
       pwForm.resetFields();

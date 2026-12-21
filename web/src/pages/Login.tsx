@@ -77,7 +77,7 @@ export default function Login() {
         <Typography.Title level={3} style={{ marginTop: 0 }}>
           Đăng nhập
         </Typography.Title>
-        {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
+        {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
         <Form form={form} layout="vertical" onFinish={submit} size="large">
           <Form.Item name="email" label="Email hoặc số điện thoại" rules={[{ required: true, message: 'Nhập email hoặc số điện thoại' }]}>
             <Input prefix={<UserOutlined />} autoComplete="username" />

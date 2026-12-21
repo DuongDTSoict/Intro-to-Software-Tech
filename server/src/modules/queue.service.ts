@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { VisitStatus } from '../common/constants';
 import { dateOnly, todayStr } from '../common/util';
+import { lockRow } from '../common/db-locks';
 
 /** Hàng đợi khám: thứ tự gọi theo quy tắc đặt lịch 5 (mức ưu tiên, rồi số thứ tự). */
 @Injectable()
@@ -11,8 +12,14 @@ export class QueueService {
 
   waitingFor(doctorId: number, date = todayStr()) {
     return this.prisma.visit.findMany({
-      where: { doctorId, date: dateOnly(date), status: VisitStatus.WAITING },
-      orderBy: [{ priority: 'asc' }, { queueNo: 'asc' }],
+      where: {
+        doctorId,
+        status: VisitStatus.WAITING,
+        // Kèm lượt khám dở trong 7 ngày trước (vừa có kết quả CLS / tạm hoãn): không gọi lại được thì hồ sơ kẹt vĩnh viễn.
+        OR: [{ date: dateOnly(date) }, { date: { lt: dateOnly(date), gte: new Date(dateOnly(date).getTime() - 7 * 86400_000) }, startedAt: { not: null } }],
+      },
+      // Lượt hôm nay luôn đứng trước: "gọi tiếp theo" không được gọi người đã về từ hôm trước.
+      orderBy: [{ date: 'desc' }, { priority: 'asc' }, { queueNo: 'asc' }],
       include: { patient: true, room: true, appointment: true },
     });
   }
@@ -31,6 +38,7 @@ export class QueueService {
   }
 
   async nextQueueNo(roomId: number, date = todayStr(), db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    if (db !== this.prisma) await lockRow(db as Prisma.TransactionClient, 'Room', roomId);
     const agg = await db.visit.aggregate({ where: { roomId, date: dateOnly(date) }, _max: { queueNo: true } });
     return (agg._max.queueNo ?? 0) + 1;
   }

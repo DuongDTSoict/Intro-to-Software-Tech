@@ -1,7 +1,42 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { findTemplate, flagOf, refOf, suggestConclusion, toText } from '../src/pages/doctor/labTemplates.ts';
-import { genderText, money, rxQuantity, rxUsageText } from '../src/format.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const webRoot = path.resolve(__dirname, '..');
+const require = createRequire(import.meta.url);
+const ts = require('typescript');
+
+const cacheDir = path.join(webRoot, 'node_modules', '.cache', 'clinic-web-test');
+fs.mkdirSync(cacheDir, { recursive: true });
+
+function loadTsModule(relSrcPath, outName) {
+  const srcPath = path.join(webRoot, relSrcPath);
+  const src = fs.readFileSync(srcPath, 'utf8');
+  const transpiled = ts.transpileModule(src, {
+    fileName: srcPath,
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  });
+  const outPath = path.join(cacheDir, outName);
+  fs.writeFileSync(outPath, transpiled.outputText, 'utf8');
+  return import(pathToFileURL(outPath).href);
+}
+
+const { findTemplate, flagOf, refOf, suggestConclusion, toText } = await loadTsModule(
+  'src/pages/doctor/labTemplates.ts',
+  'labTemplates.mjs',
+);
+const { genderText, money, rxQuantity, rxUsageText } = await loadTsModule(
+  'src/format.ts',
+  'format.mjs',
+);
 
 describe('Frontend Unit — labTemplates.ts', () => {
   it('findTemplate nhận diện đúng dịch vụ và trả null khi không khớp', () => {

@@ -62,7 +62,7 @@ export default function Register() {
         <Typography.Title level={3} style={{ marginTop: 0 }}>
           Tạo tài khoản bệnh nhân
         </Typography.Title>
-        {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
+        {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
         <Form form={form} layout="vertical" onFinish={submit} requiredMark="optional">
           <Form.Item name="fullName" label="Họ và tên" rules={[{ required: true, message: 'Nhập họ tên' }]}>
             <Input />
@@ -108,7 +108,7 @@ export default function Register() {
               type={otpInfo.devCode ? 'warning' : 'success'}
               showIcon
               style={{ marginBottom: 16 }}
-              message={`Đã gửi mã 6 số tới ${otpInfo.email}. Mã có hiệu lực 10 phút.`}
+              title={`Đã gửi mã 6 số tới ${otpInfo.email}. Mã có hiệu lực 10 phút.`}
               description={
                 otpInfo.devCode ? (
                   <>

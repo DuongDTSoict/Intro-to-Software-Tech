@@ -14,12 +14,18 @@ const statusListeners = new Set<(on: boolean) => void>();
 function ensureSocket() {
   const token = session.get()?.accessToken ?? '';
   if (!token) {
+    socket?.removeAllListeners();
     socket?.disconnect();
     socket = null;
     socketToken = '';
     return;
   }
-  if (socket && socketToken === token) return;
+  if (socket && socketToken === token) {
+    // Sau khi server chủ động ngắt (io server disconnect), Socket.IO không tự kết nối lại.
+    if (!socket.connected && !socket.active) socket.connect();
+    return;
+  }
+  socket?.removeAllListeners();
   socket?.disconnect();
   socketToken = token;
   socket = io({ path: '/socket.io', auth: { token }, transports: ['websocket', 'polling'] });

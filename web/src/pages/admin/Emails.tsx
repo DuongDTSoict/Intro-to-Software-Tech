@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Modal, Select, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Modal, Select, Space, Table, Tag } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
-import { get } from '../../api';
+import { errorMessage, get } from '../../api';
 import { fmtDateTime } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 
@@ -20,6 +20,7 @@ const STATUS: Record<string, [string, string]> = {
 
 /** HT1 Thông báo email: mọi thư hệ thống gửi (hoặc chỉ ghi lại khi chưa cấu hình SMTP). */
 export default function Emails() {
+  const { message } = App.useApp();
   const [kind, setKind] = useState<string>();
   const [rows, setRows] = useState<any[]>();
   const [view, setView] = useState<any>(null);
@@ -27,10 +28,10 @@ export default function Emails() {
   const load = useCallback(() => {
     const req = ++reqRef.current;
     setRows(undefined);
-    get('/admin/emails', { kind }).then((data) => {
-      if (req === reqRef.current) setRows(data);
-    });
-  }, [kind]);
+    get('/admin/emails', { kind })
+      .then((data) => { if (req === reqRef.current) setRows(data); })
+      .catch((e) => { if (req === reqRef.current) { message.error(errorMessage(e)); setRows([]); } });
+  }, [kind, message]);
   useEffect(() => {
     load();
   }, [load]);
@@ -52,7 +53,7 @@ export default function Emails() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="Máy chủ chưa cấu hình SMTP"
+          title="Máy chủ chưa cấu hình SMTP"
           description="Thư được ghi vào đây thay vì gửi đi. Điền SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS trong server/.env rồi khởi động lại để gửi thật."
         />
       )}
@@ -75,9 +76,9 @@ export default function Emails() {
         {view && (
           <>
             <p style={{ color: '#64748b' }}>Tới: {view.to} · {fmtDateTime(view.createdAt)}</p>
-            {view.error && <Alert type="error" showIcon message={view.error} style={{ marginBottom: 12 }} />}
+            {view.error && <Alert type="error" showIcon title={view.error} style={{ marginBottom: 12 }} />}
             {view.kind === 'OTP' ? (
-              <Alert type="warning" showIcon message="Nội dung thư mã xác thực được ẩn để bảo mật." />
+              <Alert type="warning" showIcon title="Nội dung thư mã xác thực được ẩn để bảo mật." />
             ) : (
               <iframe title="email" sandbox="" srcDoc={view.body} style={{ width: '100%', height: 420, border: '1px solid #e2e8f0', borderRadius: 6 }} />
             )}

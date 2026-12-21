@@ -19,14 +19,15 @@ export default function Catalog() {
   const [specialties, setSpecialties] = useState<any[]>([]);
   const [editing, setEditing] = useState<{ kind: Kind; row: any } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [togglingKey, setTogglingKey] = useState<string>('');
   const [form] = Form.useForm();
 
   const load = useCallback(() => {
-    get('/admin/services').then(setServices);
-    get('/admin/medicines').then(setMedicines);
-    get('/catalog/rooms').then(setRooms);
-    get('/catalog/specialties').then(setSpecialties);
-  }, []);
+    get('/admin/services').then(setServices).catch((e) => { message.error(errorMessage(e)); setServices([]); });
+    get('/admin/medicines').then(setMedicines).catch((e) => { message.error(errorMessage(e)); setMedicines([]); });
+    get('/catalog/rooms').then(setRooms).catch(() => setRooms([]));
+    get('/catalog/specialties').then(setSpecialties).catch(() => setSpecialties([]));
+  }, [message]);
   useEffect(() => {
     load();
   }, [load]);
@@ -37,9 +38,15 @@ export default function Catalog() {
     form.setFieldsValue(row);
   };
   const save = async () => {
-    const v = await form.validateFields();
-    // Thuốc: gửi null để xóa quy cách đa liều khi bỏ trống (undefined bị bỏ khỏi JSON).
+    let v: any;
+    try {
+      v = await form.validateFields();
+    } catch {
+      return;
+    }
+    // Gửi null rõ ràng cho các trường allowClear để backend thực sự xóa giá trị cũ.
     if (editing!.kind === 'medicine') Object.assign(v, { doseUnit: v.doseUnit || null, dosesPerUnit: v.doseUnit ? v.dosesPerUnit : null });
+    if (editing!.kind === 'service') Object.assign(v, { specialtyId: v.specialtyId ?? null, roomId: v.roomId ?? null });
     setSaving(true);
     try {
       if (editing!.row.id) await put(`${URL[editing!.kind]}/${editing!.row.id}`, v);
@@ -54,18 +61,31 @@ export default function Catalog() {
     }
   };
   const toggle = async (kind: Kind, row: any, active: boolean) => {
+    const key = `${kind}-${row.id}`;
+    if (togglingKey) return;
+    setTogglingKey(key);
     try {
       await put(`${URL[kind]}/${row.id}`, kind === 'room' ? { status: active ? 'ACTIVE' : 'INACTIVE' } : { active });
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setTogglingKey('');
     }
   };
 
   const activeCol = (kind: Kind) => ({
     title: 'Đang dùng',
     width: 100,
-    render: (_: any, r: any) => <Switch size="small" checked={kind === 'room' ? r.status === 'ACTIVE' : r.active} onChange={(c) => toggle(kind, r, c)} />,
+    render: (_: any, r: any) => (
+      <Switch
+        size="small"
+        loading={togglingKey === `${kind}-${r.id}`}
+        disabled={!!togglingKey}
+        checked={kind === 'room' ? r.status === 'ACTIVE' : r.active}
+        onChange={(c) => toggle(kind, r, c)}
+      />
+    ),
   });
   const editCol = (kind: Kind) => ({ title: '', width: 60, render: (_: any, r: any) => <Button size="small" type="link" onClick={() => open(kind, r)}>Sửa</Button> });
 
@@ -198,7 +218,23 @@ export default function Catalog() {
                 <MoneyInput step={10000} placeholder="Ví dụ 150.000" />
               </Form.Item>
               <Form.Item name="specialtyId" label="Chuyên khoa"><Select allowClear options={specialties.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
-              <Form.Item name="roomId" label="Phòng thực hiện (cho cận lâm sàng)"><Select allowClear options={rooms.map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }))} /></Form.Item>
+              <Form.Item noStyle shouldUpdate={(a, b) => a.type !== b.type}>
+                {({ getFieldValue }) => {
+                  const isLab = getFieldValue('type') === 'LAB' || getFieldValue('type') === 'IMAGING';
+                  const roomOpts = rooms
+                    .filter((r) => !isLab || (r.type === 'LAB' && r.status === 'ACTIVE'))
+                    .map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }));
+                  return (
+                    <Form.Item
+                      name="roomId"
+                      label="Phòng thực hiện (bắt buộc cho cận lâm sàng)"
+                      rules={isLab ? [{ required: true, message: 'Chọn phòng cận lâm sàng đang hoạt động' }] : undefined}
+                    >
+                      <Select allowClear={!isLab} options={roomOpts} />
+                    </Form.Item>
+                  );
+                }}
+              </Form.Item>
             </>
           )}
           {k === 'medicine' && (

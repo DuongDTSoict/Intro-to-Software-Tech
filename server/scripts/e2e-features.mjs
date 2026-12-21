@@ -1,5 +1,6 @@
 // Kiểm tra các chức năng mới: OTP, VNPAY (cổng giả lập + IPN), xuất Excel, nhật ký email, socket.io, mã hóa.
-const B = 'http://localhost:3000/api';
+const B = process.env.API ?? 'http://localhost:3000/api';
+const ORIGIN = B.replace(/\/api\/?$/, '');
 let pass = 0, fail = 0;
 const ok = (c, m) => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); };
 async function call(method, url, body, token) {
@@ -20,7 +21,8 @@ const reg = { email, phone: `08${String(Date.now()).slice(-8)}`, password: '1234
 // Khi đã cấu hình SMTP thật, máy chủ gửi mã qua email và không trả devCode: bỏ qua phần OTP
 // (để không gửi thư tới địa chỉ thử nghiệm). Phần này chỉ chạy ở chế độ chưa có SMTP.
 const fsx = await import('node:fs');
-const smtpOn = /^\s*SMTP_HOST\s*=\s*"?[^"\s]/m.test(fsx.readFileSync(new URL('../.env', import.meta.url), 'utf8'));
+const envUrl = new URL('../.env', import.meta.url);
+const smtpOn = fsx.existsSync(envUrl) && /^\s*SMTP_HOST\s*=\s*"?[^"\s]/m.test(fsx.readFileSync(envUrl, 'utf8'));
 let r;
 if (smtpOn) {
   console.log('BỎ QUA  phần OTP: đang dùng email thật (SMTP), mã không trả về để kiểm tra tự động');
@@ -46,6 +48,7 @@ if (smtpOn) {
 const lt = await login('letan@phongkham.vn');
 const admin = await login('admin@phongkham.vn');
 // Tạo một hóa đơn chờ thu bằng luồng thật: vãng lai → bác sĩ Bình khám → kết thúc (không kê đơn).
+let createdInvoiceId = null;
 {
   const binh = await login('bs.binh@phongkham.vn');
   const docs = (await call('GET', '/catalog/doctors', null, lt)).j;
@@ -68,10 +71,11 @@ const admin = await login('admin@phongkham.vn');
   console.log('  record', (await call('PUT', `/doctor/visits/${v.id}/record`, { pulse: 80, symptoms: 'Mệt mỏi', icd10: 'R53', diagnosis: 'Mệt mỏi', advice: 'Nghỉ ngơi' }, binh)).s);
   const f = await call('POST', `/doctor/visits/${v.id}/finish`, {}, binh);
   console.log('  finish', f.s, f.s >= 300 ? f.j : '');
+  createdInvoiceId = f.j?.invoice?.id ?? null;
 }
-const pending = (await call('GET', '/reception/invoices?status=PENDING', null, lt)).j;
-console.log('  hóa đơn chờ thu:', Array.isArray(pending) ? pending.length : pending);
-const inv = Array.isArray(pending) ? pending.find((i) => i.total - i.discount > 0) : null;
+const invRes = createdInvoiceId ? await call('GET', `/reception/invoices/${createdInvoiceId}`, null, lt) : null;
+const inv = invRes?.s === 200 && invRes.j.total - invRes.j.discount > 0 ? invRes.j : null;
+console.log('  hóa đơn tạo mới:', inv?.id, inv?.total);
 if (inv) {
   r = await call('POST', '/payments/vnpay/create', { invoiceId: inv.id }, lt);
   ok(r.s === 201 && r.j.url.includes('vnp_SecureHash='), `tạo link VNPAY (mock=${r.j.mock}) ${r.j.txnRef}`);
@@ -108,7 +112,7 @@ if (inv) {
   r = await call('GET', '/payments/vnpay/ipn?' + new URLSearchParams({ ...p, vnp_TxnRef: 'KHONGCO' }).toString());
   ok(r.j.RspCode === '97', 'IPN đổi txnRef mà không ký lại → 97');
   // Return URL
-  r = await fetch(retUrl.replace(/^https?:\/\/[^/]+/, 'http://localhost:3000'), { redirect: 'manual' });
+  r = await fetch(retUrl.replace(/^https?:\/\/[^/]+/, ORIGIN), { redirect: 'manual' });
   ok(r.status === 302 && r.headers.get('location').includes('paid=1'), `ReturnUrl → ${r.headers.get('location')}`);
   r = await call('POST', '/payments/vnpay/create', { invoiceId: inv.id }, lt);
   ok(r.s === 400, 'không tạo link cho hóa đơn đã thu');
@@ -137,7 +141,7 @@ const withId = (Array.isArray(r.j) ? r.j : r.j.items ?? []).find((p) => p.nation
 ok(withId && /^\d{12}$/.test(withId.nationalId), `số định danh giải mã khi trả về: ${withId?.code} ${withId?.nationalId}`);
 
 // Socket.IO handshake
-r = await fetch('http://localhost:3000/socket.io/?EIO=4&transport=polling');
+r = await fetch(`${ORIGIN}/socket.io/?EIO=4&transport=polling`);
 ok(r.status === 200, `socket.io polling handshake ${r.status}`);
 
 console.log(`\n${pass} PASS, ${fail} FAIL`);

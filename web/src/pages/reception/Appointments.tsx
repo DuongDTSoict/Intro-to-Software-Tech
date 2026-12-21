@@ -152,7 +152,7 @@ function BookModal({ open, onClose, onDone }: { open: boolean; onClose: () => vo
   };
   return (
     <Modal open={open} title="Đặt lịch hộ" onCancel={onClose} onOk={submit} confirmLoading={saving} okText="Đặt lịch" width={760} okButtonProps={{ disabled: !patientId || !choice.slot }} destroyOnHidden>
-      <Space direction="vertical" style={{ width: '100%' }} size="middle">
+      <Space orientation="vertical" style={{ width: '100%' }} size="middle">
         <PatientSelect value={patientId} onChange={(id) => setPatientId(id)} />
         <SlotPicker value={choice} onChange={setChoice} reloadKey={reloadKey} />
         <Input placeholder="Lý do khám" value={reason} onChange={(e) => setReason(e.target.value)} />

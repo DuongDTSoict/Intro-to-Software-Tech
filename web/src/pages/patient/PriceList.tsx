@@ -9,8 +9,8 @@ export default function PriceList() {
   const [services, setServices] = useState<any[]>();
   const [meds, setMeds] = useState<any[]>();
   useEffect(() => {
-    get('/catalog/services').then(setServices);
-    get('/catalog/medicines').then(setMeds);
+    get('/catalog/services').then(setServices).catch(() => setServices([]));
+    get('/catalog/medicines').then(setMeds).catch(() => setMeds([]));
   }, []);
   return (
     <>

@@ -28,6 +28,8 @@ export default function PatientSelect({
       try {
         const res = await get('/reception/patients', { q });
         if (req === reqRef.current) setOptions(res);
+      } catch {
+        if (req === reqRef.current) setOptions([]);
       } finally {
         if (req === reqRef.current) setLoading(false);
       }

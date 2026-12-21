@@ -14,13 +14,18 @@ export default function Staff() {
   const [specialties, setSpecialties] = useState<any[]>([]);
   const [editing, setEditing] = useState<any>(null);
   const [saving, setSaving] = useState(false);
+  const [lockingId, setLockingId] = useState<number | null>(null);
   const [form] = Form.useForm();
   const role = Form.useWatch('role', form);
 
-  const load = useCallback(() => get('/admin/staff').then(setRows), []);
+  const load = useCallback(() => {
+    get('/admin/staff')
+      .then(setRows)
+      .catch((e) => { message.error(errorMessage(e)); setRows([]); });
+  }, [message]);
   useEffect(() => {
     load();
-    get('/catalog/specialties').then(setSpecialties);
+    get('/catalog/specialties').then(setSpecialties).catch(() => setSpecialties([]));
   }, [load]);
 
   const open = (s: any) => {
@@ -29,7 +34,15 @@ export default function Staff() {
     form.setFieldsValue(s.id ? { ...s, role: s.account.role, email: s.account.email, phone: s.account.phone } : { role: 'DOCTOR', doctorType: 'EXAM' });
   };
   const save = async () => {
-    const v = await form.validateFields();
+    let v: any;
+    try {
+      v = await form.validateFields();
+    } catch {
+      return;
+    }
+    if (v.role !== 'DOCTOR') {
+      Object.assign(v, { specialtyId: null, doctorType: null, licenseNo: null });
+    }
     setSaving(true);
     try {
       if (editing.id) await put(`/admin/staff/${editing.id}`, v);
@@ -44,12 +57,16 @@ export default function Staff() {
     }
   };
   const lock = async (s: any, locked: boolean) => {
+    if (lockingId !== null) return;
+    setLockingId(s.id);
     try {
       await post(`/admin/staff/${s.id}/lock`, { locked });
       message.success(locked ? 'Đã khóa tài khoản' : 'Đã mở khóa');
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setLockingId(null);
     }
   };
 
@@ -76,10 +93,10 @@ export default function Staff() {
                 <Button size="small" type="link" onClick={() => open(s)}>Sửa</Button>
                 {s.accountId !== user?.accountId &&
                   (s.account.status === 'LOCKED' ? (
-                    <Button size="small" type="link" onClick={() => lock(s, false)}>Mở khóa</Button>
+                    <Button size="small" type="link" loading={lockingId === s.id} disabled={lockingId !== null} onClick={() => lock(s, false)}>Mở khóa</Button>
                   ) : (
-                    <Popconfirm title="Khóa tài khoản? Nhân viên đã phát sinh giao dịch chỉ được khóa, không xóa." onConfirm={() => lock(s, true)}>
-                      <Button size="small" type="link" danger>Khóa</Button>
+                    <Popconfirm title="Khóa tài khoản? Nhân viên đã phát sinh giao dịch chỉ được khóa, không xóa." onConfirm={() => lock(s, true)} disabled={lockingId !== null}>
+                      <Button size="small" type="link" danger loading={lockingId === s.id} disabled={lockingId !== null}>Khóa</Button>
                     </Popconfirm>
                   ))}
               </>

@@ -5,7 +5,8 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { CHRONIC_ICD_PREFIXES, LabStatus, Priority, Role, Rules, VisitStatus } from '../common/constants';
-import { dateOnly, localDayStart, nonNegInt, posInt, rxQuantity, todayStr } from '../common/util';
+import { lockRow } from '../common/db-locks';
+import { dateOnly, localDayStart, nonNegInt, optStr, posInt, reqArr, reqStr, rxQuantity, safeJsonParse, todayStr } from '../common/util';
 import { QueueService } from './queue.service';
 import { BillingService } from './billing.service';
 import { AppointmentService } from './appointment.service';
@@ -13,6 +14,29 @@ import { historyQuery } from './patient.controller';
 import { encryptBuffer } from '../common/crypto';
 
 export const UPLOAD_DIR = path.resolve(__dirname, '..', '..', 'uploads');
+const ICD10_RE = /^[A-Z]\d{2}(\.[A-Z0-9]{1,4})?$/;
+
+export function isChronicIcd(icd10?: string | null): boolean {
+  if (!icd10) return false;
+  const code = icd10.toUpperCase().trim();
+  return ICD10_RE.test(code) && CHRONIC_ICD_PREFIXES.some((p) => code.startsWith(p));
+}
+
+export function ingredientTokens(raw?: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .toLowerCase()
+    .split(/[+,/;|()]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+}
+
+function validLabMagicBytes(ext: string, buf: Buffer): boolean {
+  if (ext === '.pdf') return buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-';
+  if (ext === '.png') return buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (ext === '.jpg' || ext === '.jpeg') return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  return false;
+}
 
 interface RxItemInput {
   medicineId: number;
@@ -52,7 +76,14 @@ export class DoctorController {
     const [waiting, others] = await Promise.all([
       this.queue.waitingFor(doctorId, date),
       this.prisma.visit.findMany({
-        where: { doctorId, date: dateOnly(date), status: { not: VisitStatus.WAITING } },
+        where: {
+          doctorId,
+          OR: [
+            { date: dateOnly(date), status: { not: VisitStatus.WAITING } },
+            // Ca quên kết thúc từ hôm trước vẫn chặn gọi bệnh nhân mới, nên phải hiện ra để bác sĩ mở và đóng lại.
+            ...(date === todayStr() ? [{ date: { lt: dateOnly(date) }, status: VisitStatus.IN_EXAM }] : []),
+          ],
+        },
         include: { patient: true, room: true },
         orderBy: { arrivedAt: 'asc' },
       }),
@@ -62,17 +93,19 @@ export class DoctorController {
 
   @Post('visits/:id/call')
   async call(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    const v = await this.myVisit(user, id);
-    if (v.status !== VisitStatus.WAITING) throw new BadRequestException('Bệnh nhân không ở trạng thái chờ khám');
+    await this.myVisit(user, id);
     return this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, 'Staff', user.staffId!);
+      await lockRow(tx, 'Visit', id);
+      const cur = await tx.visit.findUnique({ where: { id } });
+      if (!cur || cur.doctorId !== user.staffId) throw new NotFoundException('Không tìm thấy lượt khám');
+      if (cur.status !== VisitStatus.WAITING) throw new BadRequestException('Bệnh nhân không ở trạng thái chờ khám');
       const busy = await tx.visit.findFirst({ where: { doctorId: user.staffId, status: VisitStatus.IN_EXAM, id: { not: id } } });
       if (busy) throw new BadRequestException('Bác sĩ đang khám một bệnh nhân khác. Hãy kết thúc hoặc chuyển trạng thái lượt đó trước.');
-      const claimed = await tx.visit.updateMany({
-        where: { id, doctorId: user.staffId, status: VisitStatus.WAITING },
-        data: { status: VisitStatus.IN_EXAM, startedAt: v.startedAt ?? new Date() },
+      return tx.visit.update({
+        where: { id },
+        data: { status: VisitStatus.IN_EXAM, startedAt: cur.startedAt ?? new Date() },
       });
-      if (claimed.count === 0) throw new BadRequestException('Bệnh nhân không ở trạng thái chờ khám');
-      return tx.visit.findUniqueOrThrow({ where: { id } });
     });
   }
 
@@ -100,7 +133,6 @@ export class DoctorController {
       },
     });
     const history = (await historyQuery(this.prisma, visit.patientId)).filter((h) => h.id !== id && h.status === VisitStatus.COMPLETED);
-    // Thuốc đang dùng: đơn của các lượt trước mà còn trong số ngày dùng.
     const now = Date.now();
     const currentMeds = history.flatMap((h) =>
       (h.prescription?.items ?? [])
@@ -115,53 +147,82 @@ export class DoctorController {
   @Put('visits/:id/record')
   async saveRecord(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: any) {
     const v = await this.myVisit(user, id);
-    if (v.record?.locked) throw new BadRequestException('Bệnh án đã khóa, chỉ được thêm bản bổ sung');
-    this.requireInExam(v);
-    const pulse = body.pulse === '' || body.pulse == null ? null : nonNegInt(body.pulse, 'Mạch');
+    const pulse = body?.pulse === '' || body?.pulse == null ? null : nonNegInt(body.pulse, 'Mạch');
     if (pulse !== null && (pulse < 20 || pulse > 250)) throw new BadRequestException('Mạch phải từ 20 đến 250 lần/phút');
-    const temperature = body.temperature === '' || body.temperature == null ? null : Number(body.temperature);
+    const temperature = body?.temperature === '' || body?.temperature == null ? null : Number(body.temperature);
     if (temperature !== null && (!Number.isFinite(temperature) || temperature < 30 || temperature > 45)) throw new BadRequestException('Nhiệt độ không hợp lệ (30–45°C)');
-    const weight = body.weight === '' || body.weight == null ? null : Number(body.weight);
+    const weight = body?.weight === '' || body?.weight == null ? null : Number(body.weight);
     if (weight !== null && (!Number.isFinite(weight) || weight <= 0 || weight > 500)) throw new BadRequestException('Cân nặng không hợp lệ');
+    const icd10Raw = optStr(body?.icd10, 20);
+    const icd10 = icd10Raw ? icd10Raw.toUpperCase() : null;
+    if (icd10 && !ICD10_RE.test(icd10)) throw new BadRequestException('Mã ICD-10 không đúng định dạng (ví dụ: J32.9)');
+
     const data = {
       pulse,
       temperature,
-      bloodPressure: body.bloodPressure || null,
+      bloodPressure: optStr(body?.bloodPressure, 30),
       weight,
-      symptoms: body.symptoms || null,
-      icd10: body.icd10 ? String(body.icd10).toUpperCase().trim() : null,
-      diagnosis: body.diagnosis || null,
-      advice: body.advice || null,
+      symptoms: optStr(body?.symptoms, 2000),
+      icd10,
+      diagnosis: optStr(body?.diagnosis, 1000),
+      advice: optStr(body?.advice, 2000),
     };
-    const rec = await this.prisma.medicalRecord.upsert({ where: { visitId: id }, create: { ...data, visitId: id }, update: data });
+
+    const rec = await this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, 'Visit', id);
+      const cur = await tx.visit.findUnique({ where: { id }, include: { record: true, prescription: { include: { items: true } } } });
+      if (!cur || cur.doctorId !== user.staffId) throw new NotFoundException('Không tìm thấy lượt khám');
+      if (cur.record?.locked) throw new BadRequestException('Bệnh án đã khóa, chỉ được thêm bản bổ sung');
+      this.requireInExam(cur);
+      if (cur.prescription && !isChronicIcd(icd10) && cur.prescription.items.some((it) => it.days > Rules.MAX_RX_DAYS)) {
+        throw new BadRequestException('Đơn nháp hiện có thuốc quá 30 ngày — hãy chỉnh đơn thuốc trước khi đổi khỏi mã ICD-10 mạn tính');
+      }
+      return tx.medicalRecord.upsert({ where: { visitId: id }, create: { ...data, visitId: id }, update: data });
+    });
+
     await this.audit.log(user, 'UPDATE', 'MedicalRecord', id, v.record ?? undefined, rec);
     return rec;
   }
 
-  /** Bổ sung sau khi khóa: bản ghi đính kèm có tên người sửa và lý do. */
+  /** Bổ sung sau khi khóa: bản ghi đính kèm có tên người sửa và lý do (khóa Visit chống mất dữ liệu khi gửi đồng thời). */
   @Post('visits/:id/addendum')
   async addendum(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { reason: string; text: string }) {
-    const v = await this.myVisit(user, id);
-    if (!v.record?.locked) throw new BadRequestException('Bệnh án chưa khóa, hãy sửa trực tiếp');
-    if (!body.reason?.trim() || !body.text?.trim()) throw new BadRequestException('Nhập lý do và nội dung bổ sung');
-    const list = JSON.parse(v.record.addenda ?? '[]');
-    list.push({ at: new Date(), by: user.name, reason: body.reason, text: body.text });
-    await this.audit.log(user, 'ADDENDUM', 'MedicalRecord', id, undefined, body);
-    return this.prisma.medicalRecord.update({ where: { visitId: id }, data: { addenda: JSON.stringify(list) } });
+    await this.myVisit(user, id);
+    const reason = reqStr(body?.reason, 'Nhập lý do bổ sung', 500);
+    const text = reqStr(body?.text, 'Nhập nội dung bổ sung', 4000);
+    const rec = await this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, 'Visit', id);
+      const cur = await tx.medicalRecord.findUnique({ where: { visitId: id } });
+      if (!cur?.locked) throw new BadRequestException('Bệnh án chưa khóa, hãy sửa trực tiếp');
+      const list = safeJsonParse<any[]>(cur.addenda, []);
+      const safeList = Array.isArray(list) ? list : [];
+      safeList.push({ at: new Date(), by: user.name, reason, text });
+      return tx.medicalRecord.update({ where: { visitId: id }, data: { addenda: JSON.stringify(safeList) } });
+    });
+    await this.audit.log(user, 'ADDENDUM', 'MedicalRecord', id, undefined, { reason, text });
+    return rec;
   }
 
   // ---------- BS4 Chỉ định cận lâm sàng ----------
   @Post('visits/:id/lab-orders')
   async orderLabs(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { serviceIds: number[] }) {
-    const v = await this.myVisit(user, id);
-    this.requireInExam(v);
-    const ids = (body.serviceIds ?? []).map(Number);
+    await this.myVisit(user, id);
+    const rawIds = reqArr(body?.serviceIds, 'Chọn ít nhất một dịch vụ');
+    const ids = [...new Set(rawIds.map((x) => posInt(x, 'Dịch vụ')))];
     if (!ids.length) throw new BadRequestException('Chọn ít nhất một dịch vụ');
-    const services = await this.prisma.service.findMany({ where: { id: { in: ids }, active: true, type: { in: ['LAB', 'IMAGING'] } } });
+    const services = await this.prisma.service.findMany({
+      where: { id: { in: ids }, active: true, type: { in: ['LAB', 'IMAGING'] } },
+      include: { room: true },
+    });
     if (services.length !== ids.length) throw new BadRequestException('Có dịch vụ không hợp lệ hoặc đã ngừng');
+    for (const s of services) {
+      if (!s.roomId || !s.room || s.room.status !== 'ACTIVE' || s.room.type !== 'LAB') {
+        throw new BadRequestException(`Dịch vụ "${s.name}" chưa được gán phòng cận lâm sàng đang hoạt động`);
+      }
+    }
     return this.prisma.$transaction(async (tx) => {
-      // Chiếm quyền chuyển trạng thái nguyên tử: chống bấm đúp tạo 2 hóa đơn CLS trùng.
-      const claimed = await tx.visit.updateMany({ where: { id, status: VisitStatus.IN_EXAM }, data: { status: VisitStatus.AWAITING_LAB_PAYMENT } });
+      await lockRow(tx, 'Visit', id);
+      const claimed = await tx.visit.updateMany({ where: { id, doctorId: user.staffId, status: VisitStatus.IN_EXAM }, data: { status: VisitStatus.AWAITING_LAB_PAYMENT } });
       if (claimed.count === 0) throw new BadRequestException('Lượt khám không ở trạng thái Đang khám');
       const orders: { id: number }[] = [];
       for (const s of services) orders.push(await tx.labOrder.create({ data: { visitId: id, serviceId: s.id, roomId: s.roomId } }));
@@ -175,18 +236,37 @@ export class DoctorController {
   async prescribe(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { note?: string; items: RxItemInput[] }) {
     const v = await this.myVisit(user, id);
     this.requireInExam(v);
-    const items = body.items ?? [];
-    const medIds = items.map((i, idx) => posInt(i.medicineId, `Dòng ${idx + 1} thuốc`));
-    const meds = await this.prisma.medicine.findMany({
-      where: { id: { in: medIds } },
-      include: { lots: { where: { quantity: { gt: 0 }, expiry: { gte: dateOnly(todayStr()) } } } },
-    });
-    const chronic = CHRONIC_ICD_PREFIXES.some((p) => v.record?.icd10?.startsWith(p));
+    const items = reqArr<RxItemInput>(body?.items ?? [], 'Danh sách thuốc không hợp lệ');
+    const medIds = items.map((i, idx) => posInt(i?.medicineId, `Dòng ${idx + 1} thuốc`));
+    const note = optStr(body?.note, 1000);
+
+    const [meds, history] = await Promise.all([
+      this.prisma.medicine.findMany({
+        where: { id: { in: medIds } },
+        include: { lots: { where: { quantity: { gt: 0 }, expiry: { gte: dateOnly(todayStr()) } } } },
+      }),
+      historyQuery(this.prisma, v.patientId),
+    ]);
+
+    const now = Date.now();
+    const activePriorTokens = new Map<string, string>();
+    for (const h of history) {
+      if (h.id === id || h.status !== VisitStatus.COMPLETED) continue;
+      for (const it of h.prescription?.items ?? []) {
+        if (h.prescription!.createdAt.getTime() + it.days * 86400_000 > now) {
+          for (const tok of ingredientTokens(it.medicine.activeIngredient)) {
+            if (!activePriorTokens.has(tok)) activePriorTokens.set(tok, it.medicine.name);
+          }
+        }
+      }
+    }
+
+    const chronic = isChronicIcd(v.record?.icd10);
     const maxDays = chronic ? Rules.MAX_RX_DAYS_CHRONIC : Rules.MAX_RX_DAYS;
-    const allergies = (v.patient.allergies ?? '').toLowerCase();
+    const allergyTokens = ingredientTokens(v.patient.allergies);
+    const allergyRaw = (v.patient.allergies ?? '').toLowerCase();
     const warnings: { index: number; message: string }[] = [];
-    const seenIngredient = new Map<string, number>();
-    // Trừ dồn tồn khả dụng khi bác sĩ kê nhiều dòng trùng cùng medicineId.
+    const seenToken = new Map<string, number>();
     const remainingByMed = new Map<number, number>();
     for (const m of meds) {
       remainingByMed.set(m.id, Math.max(0, m.lots.reduce((s, l) => s + l.quantity, 0) - m.reserved));
@@ -202,17 +282,26 @@ export class DoctorController {
       if (times > 24) throw new BadRequestException(`Dòng ${index + 1}: số lần/ngày tối đa 24`);
       if (days > maxDays) throw new BadRequestException(`Dòng ${index + 1}: tối đa ${maxDays} ngày${chronic ? '' : ' (90 ngày chỉ áp dụng cho bệnh mạn tính theo mã ICD-10)'}`);
 
-      // Quy tắc kê đơn 1: cảnh báo trùng hoạt chất hoặc trùng dị ứng; kê tiếp phải ghi lý do.
-      const ing = med.activeIngredient.toLowerCase();
+      // Tách token hoạt chất thuốc phối hợp (+ / , ;) để bắt dị ứng & trùng hoạt chất với dòng khác / thuốc đang dùng.
+      const medTokens = ingredientTokens(med.activeIngredient);
       const msgs: string[] = [];
-      if (seenIngredient.has(ing)) msgs.push(`trùng hoạt chất ${med.activeIngredient} với dòng ${seenIngredient.get(ing)! + 1}`);
-      else seenIngredient.set(ing, index);
-      if (allergies && (allergies.includes(ing) || allergies.includes(med.name.toLowerCase()))) msgs.push(`bệnh nhân dị ứng ${med.activeIngredient}`);
-      if (msgs.length) {
-        warnings.push({ index, message: `Dòng ${index + 1}: ${msgs.join('; ')}` });
-      }
+      const dupLine = medTokens.find((t) => seenToken.has(t));
+      if (dupLine) msgs.push(`trùng hoạt chất ${dupLine} với dòng ${seenToken.get(dupLine)! + 1}`);
+      for (const t of medTokens) if (!seenToken.has(t)) seenToken.set(t, index);
 
-      // Quy tắc kê đơn 3: vượt tồn kho thì phần thiếu là mua ngoài.
+      const dupPrior = medTokens.find((t) => activePriorTokens.has(t));
+      if (dupPrior) msgs.push(`trùng hoạt chất ${dupPrior} với thuốc đang dùng (${activePriorTokens.get(dupPrior)})`);
+
+      const medNameLower = med.name.toLowerCase();
+      const hitAllergy =
+        allergyRaw &&
+        (allergyTokens.some((at) => medTokens.some((mt) => mt.includes(at) || at.includes(mt)) || medNameLower.includes(at)) ||
+          medTokens.some((mt) => allergyRaw.includes(mt)) ||
+          allergyRaw.includes(medNameLower));
+      if (hitAllergy) msgs.push(`bệnh nhân dị ứng ${med.activeIngredient}`);
+
+      if (msgs.length) warnings.push({ index, message: `Dòng ${index + 1}: ${msgs.join('; ')}` });
+
       const quantity = rxQuantity(dose, times, days, med.dosesPerUnit);
       if (!Number.isSafeInteger(quantity) || quantity > 100000) throw new BadRequestException(`Dòng ${index + 1}: số lượng thuốc quá lớn`);
       const available = remainingByMed.get(med.id) ?? 0;
@@ -226,8 +315,9 @@ export class DoctorController {
         quantity,
         clinicQuantity,
         outsideQuantity: quantity - clinicQuantity,
-        usage: it.usage || `Ngày ${times} lần, mỗi lần ${dose} ${med.doseUnit || med.unit}`,
-        overrideReason: msgs.length ? it.overrideReason?.trim() || null : null,
+        unitPrice: med.price,
+        usage: optStr(it.usage, 500) ?? `Ngày ${times} lần, mỗi lần ${dose} ${med.doseUnit || med.unit}`,
+        overrideReason: msgs.length ? optStr(it.overrideReason, 500) : null,
       };
     });
 
@@ -237,14 +327,25 @@ export class DoctorController {
     }
 
     const rx = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.prescription.findUnique({ where: { visitId: id } });
-      if (existing) await tx.prescription.delete({ where: { id: existing.id } });
+      await lockRow(tx, 'Visit', id);
+      const freshVisit = await tx.visit.findUnique({ where: { id }, include: { record: true, prescription: true } });
+      if (!freshVisit || freshVisit.doctorId !== user.staffId) throw new NotFoundException('Không tìm thấy lượt khám');
+      this.requireInExam(freshVisit);
+      if (freshVisit.prescription && freshVisit.prescription.status !== 'DRAFT') {
+        throw new BadRequestException('Đơn thuốc đã được thanh toán hoặc phát, không thể chỉnh sửa');
+      }
+      const freshMaxDays = isChronicIcd(freshVisit.record?.icd10) ? Rules.MAX_RX_DAYS_CHRONIC : Rules.MAX_RX_DAYS;
+      if (rows.some((r) => r.days > freshMaxDays)) {
+        throw new BadRequestException(`Số ngày kê vượt giới hạn ${freshMaxDays} ngày theo mã ICD-10 hiện tại`);
+      }
+      if (freshVisit.prescription) await tx.prescription.delete({ where: { id: freshVisit.prescription.id } });
       if (!rows.length) return null;
       return tx.prescription.create({
-        data: { visitId: id, note: body.note || null, items: { create: rows } },
+        data: { visitId: id, note, items: { create: rows } },
         include: { items: { include: { medicine: true } } },
       });
     });
+
     await this.audit.log(user, 'PRESCRIBE', 'Prescription', id, undefined, rows);
     return { prescription: rx, warnings };
   }
@@ -254,24 +355,40 @@ export class DoctorController {
   async finish(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { followUp?: { date: string; slot: string } }) {
     const v = await this.myVisit(user, id);
     this.requireInExam(v);
-    if (!v.record?.diagnosis) throw new BadRequestException('Cần ghi chẩn đoán trước khi kết thúc khám');
 
     const { invoice, followUp } = await this.prisma.$transaction(async (tx) => {
-      // Chiếm quyền kết thúc khám nguyên tử: chống bấm đúp tạo 2 hóa đơn cuối lượt trùng.
-      const claimed = await tx.visit.updateMany({ where: { id, status: VisitStatus.IN_EXAM }, data: { status: VisitStatus.AWAITING_PAYMENT, endedAt: new Date() } });
-      if (claimed.count === 0) throw new BadRequestException('Lượt khám không ở trạng thái Đang khám');
+      // Tuân thủ thứ tự khóa toàn cục: Patient -> Visit -> Invoice.
+      if (body?.followUp?.date && body?.followUp?.slot) await lockRow(tx, 'Patient', v.patientId);
+      await lockRow(tx, 'Visit', id);
+
+      const freshVisit = await tx.visit.findUnique({
+        where: { id },
+        include: { record: true, prescription: { include: { items: true } } },
+      });
+      if (!freshVisit || freshVisit.doctorId !== user.staffId) throw new NotFoundException('Không tìm thấy lượt khám');
+      this.requireInExam(freshVisit);
+      if (!freshVisit.record?.diagnosis?.trim()) throw new BadRequestException('Cần ghi chẩn đoán trước khi kết thúc khám');
+
+      const maxDays = isChronicIcd(freshVisit.record?.icd10) ? Rules.MAX_RX_DAYS_CHRONIC : Rules.MAX_RX_DAYS;
+      if (freshVisit.prescription?.items.some((it) => it.days > maxDays)) {
+        throw new BadRequestException(`Đơn thuốc có dòng vượt quá ${maxDays} ngày so với mã ICD-10 hiện tại`);
+      }
+
       const pendingLabs = await tx.labOrder.count({ where: { visitId: id, status: { in: [LabStatus.PENDING_PAYMENT, LabStatus.PAID] } } });
       if (pendingLabs) throw new BadRequestException('Còn chỉ định cận lâm sàng chưa có kết quả');
 
+      const claimed = await tx.visit.updateMany({ where: { id, doctorId: user.staffId, status: VisitStatus.IN_EXAM }, data: { status: VisitStatus.AWAITING_PAYMENT, endedAt: new Date() } });
+      if (claimed.count === 0) throw new BadRequestException('Lượt khám không ở trạng thái Đang khám');
+
       let fu: Awaited<ReturnType<AppointmentService['bookTx']>> | null = null;
-      if (body.followUp?.date && body.followUp?.slot) {
-        fu = await this.appts.bookTx(tx, user, { patientId: v.patientId, doctorId: user.staffId!, date: body.followUp.date, slot: body.followUp.slot, reason: 'Tái khám' });
+      if (body?.followUp?.date && body?.followUp?.slot) {
+        fu = await this.appts.bookTx(tx, user, { patientId: freshVisit.patientId, doctorId: user.staffId!, date: body.followUp.date, slot: body.followUp.slot, reason: 'Tái khám' });
       }
       const inv = await this.billing.createFinalInvoice(tx, id);
       return { invoice: inv, followUp: fu };
     });
 
-    if (followUp && body.followUp) {
+    if (followUp && body?.followUp) {
       await this.appts.afterBooked(user, followUp.id, { patientId: v.patientId, doctorId: user.staffId!, date: body.followUp.date, slot: body.followUp.slot }, 'BOOKED', false);
     }
     await this.audit.log(user, 'FINISH', 'Visit', id, { status: v.status }, { status: VisitStatus.AWAITING_PAYMENT, invoice: invoice?.id });
@@ -281,9 +398,17 @@ export class DoctorController {
   /** Bệnh nhân phải ra ngoài (ví dụ chờ người nhà): đưa lượt về hàng chờ, giữ ưu tiên quay lại. */
   @Post('visits/:id/requeue')
   async requeue(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    const v = await this.myVisit(user, id);
-    this.requireInExam(v);
-    return this.prisma.visit.update({ where: { id }, data: { status: VisitStatus.WAITING, priority: Math.min(v.priority, Priority.BACK_FROM_LAB) } });
+    await this.myVisit(user, id);
+    return this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, 'Visit', id);
+      const cur = await tx.visit.findUnique({ where: { id } });
+      if (!cur || cur.doctorId !== user.staffId) throw new NotFoundException('Không tìm thấy lượt khám');
+      this.requireInExam(cur);
+      return tx.visit.update({
+        where: { id },
+        data: { status: VisitStatus.WAITING, priority: Math.min(cur.priority, Priority.BACK_FROM_LAB) },
+      });
+    });
   }
 
   // ---------- BS5 Nhập kết quả cận lâm sàng (bác sĩ cận lâm sàng) ----------
@@ -317,34 +442,44 @@ export class DoctorController {
     const order = await this.prisma.labOrder.findUnique({ where: { id }, include: { service: true, visit: { include: { patient: true } } } });
     if (!order || !rooms.includes(order.roomId!)) throw new NotFoundException('Không tìm thấy phiếu chỉ định ở phòng của bạn');
     if (order.status !== LabStatus.PAID) throw new BadRequestException('Phiếu chưa thu tiền hoặc đã có kết quả');
-    if (!body.conclusion?.trim()) throw new BadRequestException('Nhập kết luận');
+    const conclusion = reqStr(body?.conclusion, 'Nhập kết luận', 2000);
+    const resultValues = optStr(body?.resultValues, 20000);
 
     let attachment: string | null = null;
-    if (body.fileBase64 && body.fileName) {
+    if (body?.fileBase64 !== undefined && body?.fileBase64 !== null && body?.fileBase64 !== '') {
+      if (typeof body.fileBase64 !== 'string' || typeof body.fileName !== 'string') {
+        throw new BadRequestException('Thông tin tệp đính kèm không hợp lệ');
+      }
       const ext = path.extname(body.fileName).toLowerCase();
       if (!['.png', '.jpg', '.jpeg', '.pdf'].includes(ext)) throw new BadRequestException('Chỉ nhận ảnh PNG/JPG hoặc PDF');
+      const rawBuf = Buffer.from(body.fileBase64, 'base64');
+      if (!rawBuf.length || rawBuf.length > 10 * 1024 * 1024) throw new BadRequestException('Tệp đính kèm phải từ 1 byte đến 10 MB');
+      if (!validLabMagicBytes(ext, rawBuf)) {
+        throw new BadRequestException('Nội dung tệp không khớp với định dạng PNG/JPG/PDF');
+      }
       fs.mkdirSync(UPLOAD_DIR, { recursive: true });
       attachment = `lab-${id}-${Date.now()}${ext}`;
-      // Tệp kết quả được mã hóa khi lưu; chỉ giải mã khi người có quyền mở.
-      fs.writeFileSync(path.join(UPLOAD_DIR, attachment), encryptBuffer(Buffer.from(body.fileBase64, 'base64')));
+      fs.writeFileSync(path.join(UPLOAD_DIR, attachment), encryptBuffer(rawBuf));
     }
 
-    let attachmentPath: string | null = null;
     try {
       await this.prisma.$transaction(async (tx) => {
+        // Khóa Visit trước khi cập nhật LabOrder -> triệt tiêu deadlock P2034 khi 2 phiếu CLS trả cùng lúc.
+        await lockRow(tx, 'Visit', order.visitId);
         const claimed = await tx.labOrder.updateMany({
           where: { id, status: LabStatus.PAID },
-          data: { status: LabStatus.DONE, resultValues: body.resultValues || null, conclusion: body.conclusion, attachment, resultAt: new Date(), performedById: user.staffId },
+          data: { status: LabStatus.DONE, resultValues, conclusion, attachment, resultAt: new Date(), performedById: user.staffId },
         });
         if (claimed.count === 0) throw new BadRequestException('Phiếu chưa thu tiền hoặc đã có kết quả');
-        if (attachment) attachmentPath = path.join(UPLOAD_DIR, attachment);
-        // Đủ kết quả: lượt khám tự trở lại Chờ khám và được ưu tiên gọi trước.
         const remaining = await tx.labOrder.count({ where: { visitId: order.visitId, status: { in: [LabStatus.PENDING_PAYMENT, LabStatus.PAID] } } });
         if (!remaining) {
-          await tx.visit.updateMany({
-            where: { id: order.visitId, status: VisitStatus.AWAITING_RESULTS },
-            data: { status: VisitStatus.WAITING, priority: Priority.BACK_FROM_LAB },
-          });
+          const freshVisit = await tx.visit.findUnique({ where: { id: order.visitId }, select: { status: true, priority: true } });
+          if (freshVisit && freshVisit.status === VisitStatus.AWAITING_RESULTS) {
+            await tx.visit.update({
+              where: { id: order.visitId },
+              data: { status: VisitStatus.WAITING, priority: Math.min(freshVisit.priority, Priority.BACK_FROM_LAB) },
+            });
+          }
         }
       });
     } catch (e) {
@@ -353,12 +488,11 @@ export class DoctorController {
       }
       throw e;
     }
-    void attachmentPath;
     await this.audit.log(user, 'LAB_RESULT', 'LabOrder', id, { status: LabStatus.PAID }, {
       status: LabStatus.DONE,
       service: order.service.name,
       patient: `${order.visit.patient.code} · ${order.visit.patient.fullName}`,
-      conclusion: body.conclusion,
+      conclusion,
     });
     return { ok: true };
   }

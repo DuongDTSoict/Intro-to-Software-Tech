@@ -10,16 +10,12 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 
 // Nạp .env trước khi dùng khóa mã hóa (DATA_KEY) và DATABASE_URL.
-const envFile = path.resolve(__dirname, '..', '.env');
-if (fs.existsSync(envFile)) {
-  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*"?(.*?)"?\s*$/);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
-  }
-}
+require('../scripts/load-env.cjs').loadEnvFile(path.resolve(__dirname, '..', '.env'));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { encryptText, decryptText } = require('../src/common/crypto');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { ensureDbConstraints } = require('../src/common/db-constraints');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { shiftDataTo, takeSnapshot, snapshotState } = require('../src/common/demo-dates');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -29,16 +25,7 @@ const prisma = new PrismaClient();
 const DATA_FILE = path.resolve(__dirname, 'demo-data.json.gz');
 
 /** Ràng buộc không khai báo được trong schema.prisma. */
-async function constraints() {
-  await prisma.$executeRawUnsafe(`
-    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UQ_Appointment_DoctorDateSlot')
-      CREATE UNIQUE INDEX UQ_Appointment_DoctorDateSlot ON [Appointment]([doctorId], [date], [slot]) WHERE [status] <> 'CANCELLED';
-  `);
-  await prisma.$executeRawUnsafe(`
-    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UQ_Visit_Appointment')
-      CREATE UNIQUE INDEX UQ_Visit_Appointment ON [Visit]([appointmentId]) WHERE [appointmentId] IS NOT NULL;
-  `);
-}
+const constraints = () => ensureDbConstraints(prisma);
 
 /**
  * Thuốc đa liều trong bộ dữ liệu demo: bác sĩ kê theo nhát xịt / ml / giọt, số lượng bán quy ra lọ, chai.

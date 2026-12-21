@@ -14,7 +14,11 @@ export default function MyAppointments() {
   const [cancelling, setCancelling] = useState<any>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
-  const load = useCallback(() => get('/me/appointments').then(setRows), []);
+  const load = useCallback(() => {
+    get('/me/appointments')
+      .then(setRows)
+      .catch((e) => { message.error(errorMessage(e)); setRows([]); });
+  }, [message]);
   useEffect(() => {
     load();
   }, [load]);

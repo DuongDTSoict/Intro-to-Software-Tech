@@ -3,7 +3,7 @@ import { Button, Collapse, Descriptions, Empty, List, Space, Table, Tag, Typogra
 import { FileTextOutlined, PaperClipOutlined, PrinterOutlined } from '@ant-design/icons';
 import { fmtDate, fmtDateTime, money, rxUsageText } from '../format';
 import { INVOICE_STATUS, INVOICE_TYPE, RX_STATUS, StatusTag } from '../labels';
-import { errorMessage, openProtectedFile } from '../api';
+import { blobErrorMessage, openProtectedFile } from '../api';
 import { App } from 'antd';
 import { PrescriptionDoc, PrintModal } from './Prints';
 
@@ -64,7 +64,7 @@ export function LabResults({ orders }: { orders: any[] }) {
         <List.Item
           extra={
             o.attachment && (
-              <Button size="small" icon={<PaperClipOutlined />} onClick={() => openProtectedFile(`/files/lab/${o.id}`).catch((e) => message.error(errorMessage(e)))}>
+              <Button size="small" icon={<PaperClipOutlined />} onClick={() => openProtectedFile(`/files/lab/${o.id}`).catch(async (e) => message.error(await blobErrorMessage(e)))}>
                 Tệp
               </Button>
             )
@@ -127,7 +127,7 @@ export default function VisitHistory({ visits, patient, showInvoices, compact }:
             </Space>
           ),
           children: (
-            <Space direction="vertical" style={{ width: '100%' }} size="middle">
+            <Space orientation="vertical" style={{ width: '100%' }} size="middle">
               <RecordView record={v.record} compact={compact} />
               {v.labOrders?.length > 0 && (
                 <div>

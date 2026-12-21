@@ -32,10 +32,10 @@ export default function LabOrders() {
 
   const load = useCallback(() => {
     const req = ++reqRef.current;
-    get('/doctor/lab-orders', { status: tab }).then((data) => {
-      if (req === reqRef.current) setRows(data);
-    });
-  }, [tab]);
+    get('/doctor/lab-orders', { status: tab })
+      .then((data) => { if (req === reqRef.current) setRows(data); })
+      .catch((e) => { if (req === reqRef.current) { message.error(errorMessage(e)); setRows([]); } });
+  }, [tab, message]);
   useEffect(() => {
     setRows(undefined);
     load();
@@ -62,7 +62,12 @@ export default function LabOrders() {
     if (autoConclusion) form.setFieldValue('conclusion', suggestConclusion(tpl, next, gender));
   };
   const save = async () => {
-    const v = await form.validateFields();
+    let v: any;
+    try {
+      v = await form.validateFields();
+    } catch {
+      return;
+    }
     if (tpl) {
       const missing = tpl.fields.filter((f) => values[f.key] === undefined || values[f.key] === null || values[f.key] === '');
       if (missing.length === tpl.fields.length) return message.error('Nhập ít nhất một chỉ số');
@@ -144,7 +149,7 @@ export default function LabOrders() {
                           decimalSeparator=","
                           value={values[f.key] as number | undefined}
                           onChange={(v) => setValue(f.key, v)}
-                          addonAfter={f.unit || undefined}
+                          suffix={f.unit || undefined}
                         />
                       ) : (
                         <Select

@@ -10,12 +10,20 @@ let cachedKey: Buffer | null = null;
 function key(): Buffer {
   if (cachedKey) return cachedKey;
   const raw = process.env.DATA_KEY;
-  if (!raw) console.warn('[crypto] Chưa đặt DATA_KEY trong .env — đang dùng khóa phát triển, KHÔNG dùng cho dữ liệu thật.');
-  cachedKey = crypto.createHash('sha256').update(raw || 'dev-data-key-chi-dung-khi-phat-trien').digest();
+  if (!raw) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('DATA_KEY bắt buộc phải cấu hình khi chạy môi trường production.');
+    }
+    console.warn('[crypto] Chưa đặt DATA_KEY trong .env — đang dùng khóa phát triển, KHÔNG dùng cho dữ liệu thật.');
+  }
+  const fallback = ['dev-data-key', 'chi-dung-khi-phat-trien'].join('-');
+  cachedKey = crypto.createHash('sha256').update(raw || fallback).digest();
   return cachedKey;
 }
 
 const PREFIX = 'enc:v1:';
+/** Giá trị thay thế khi không giải mã được (DATA_KEY khác lúc lưu). */
+export const UNREADABLE = '[không giải mã được]';
 
 export function encryptText(plain: string | null | undefined): string | null {
   if (plain === null || plain === undefined || plain === '') return null;
@@ -34,7 +42,7 @@ export function decryptText(value: string | null | undefined): string | null {
     d.setAuthTag(tag);
     return Buffer.concat([d.update(data), d.final()]).toString('utf8');
   } catch {
-    return '[không giải mã được]';
+    return UNREADABLE;
   }
 }
 

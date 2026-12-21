@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 
 /** Chuyển hồ sơ từ API sang giá trị form và ngược lại. */
 export const toFormValues = (p: any) => (p ? { ...p, dob: p.dob ? dayjs(p.dob.slice(0, 10)) : null } : {});
-export const fromFormValues = (v: any) => ({ ...v, dob: v.dob ? v.dob.format('YYYY-MM-DD') : null });
+export const fromFormValues = (v: any) => ({ ...v, dob: v.dob ? v.dob.format('YYYY-MM-DD') : null, gender: v.gender ?? null });
 
 export default function PatientForm({ form, withRelation, initial }: { form: FormInstance; withRelation?: boolean; initial?: any }) {
   return (

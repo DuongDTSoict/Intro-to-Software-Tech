@@ -13,10 +13,8 @@ if (!fs.existsSync(envFile)) {
   console.log('LỖI  Không thấy server/.env. Sao chép .env.example thành .env trước.');
   process.exit(1);
 }
-for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
-  const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*"?(.*?)"?\s*$/);
-  if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
-}
+const { loadEnvFile } = require('./load-env.cjs');
+loadEnvFile();
 const E = process.env;
 const ok = (m) => console.log(`  ĐẠT   ${m}`);
 const warn = (m) => console.log(`  CHÚ Ý ${m}`);
@@ -40,6 +38,8 @@ else if (E.DATA_KEY.length < 32) warn('DATA_KEY ngắn, nên dùng chuỗi ngẫ
 else ok('Có DATA_KEY. Nhớ cất một bản sao ở chỗ an toàn, mất khóa là mất dữ liệu đã mã hóa.');
 if (!E.JWT_SECRET || /doi-chuoi|dev/i.test(E.JWT_SECRET)) warn('JWT_SECRET còn là giá trị mẫu. Đổi trước khi đưa lên máy chủ thật (đổi xong mọi người phải đăng nhập lại).');
 else ok('JWT_SECRET đã đặt riêng.');
+if (!E.JWT_REFRESH_SECRET || /doi-chuoi|dev/i.test(E.JWT_REFRESH_SECRET)) warn('JWT_REFRESH_SECRET còn là giá trị mẫu hoặc bị thiếu. Đổi trước khi đưa lên máy chủ thật.');
+else ok('JWT_REFRESH_SECRET đã đặt riêng.');
 
 console.log('\n3. Email (SMTP)');
 if (!E.SMTP_HOST) {

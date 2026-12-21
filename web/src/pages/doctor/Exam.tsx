@@ -91,12 +91,14 @@ export default function Exam() {
   const [addendumOpen, setAddendumOpen] = useState(false);
   const [followUp, setFollowUp] = useState(false);
   const [fuChoice, setFuChoice] = useState<Choice>({});
+  const [fuReloadKey, setFuReloadKey] = useState(0);
   const [saving, setSaving] = useState('');
   const [finishing, setFinishing] = useState(false);
 
   const load = useCallback(async () => {
     const d = await get(`/doctor/visits/${id}`);
     setData(d);
+    recordForm.resetFields();
     recordForm.setFieldsValue(d.visit.record ?? {});
     const rx = d.visit.prescription;
     setRows(rx ? rx.items.map((it: any, i: number) => ({ key: i, medicineId: it.medicineId, dosePerTime: it.dosePerTime, timesPerDay: it.timesPerDay, days: it.days, usage: it.usage, overrideReason: it.overrideReason ?? undefined })) : []);
@@ -134,18 +136,58 @@ export default function Exam() {
     }
   };
 
-  const saveRecord = () => run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()), 'Đã lưu bệnh án').then(load).catch(() => {});
+  const saveRecord = async () => {
+    try {
+      const rec = await run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()), 'Đã lưu bệnh án');
+      setData((prev) => (prev ? { ...prev, visit: { ...prev.visit, record: rec } } : prev));
+    } catch {
+      /* toast đã hiển thị trong run() */
+    }
+  };
   const call = () => run('call', () => post(`/doctor/visits/${id}/call`)).then(load).catch(() => {});
   const saveAddendum = async () => {
-    const values = await addendumForm.validateFields();
-    await run('addendum', () => post(`/doctor/visits/${id}/addendum`, values), 'Đã thêm bản bổ sung bệnh án').catch(() => {});
-    addendumForm.resetFields();
-    setAddendumOpen(false);
-    load().catch(() => {});
+    let values: any;
+    try {
+      values = await addendumForm.validateFields();
+    } catch {
+      return;
+    }
+    try {
+      const rec = await run('addendum', () => post(`/doctor/visits/${id}/addendum`, values), 'Đã thêm bản bổ sung bệnh án');
+      setData((prev) => (prev ? { ...prev, visit: { ...prev.visit, record: rec } } : prev));
+      addendumForm.resetFields();
+      setAddendumOpen(false);
+    } catch {
+      /* giữ nguyên modal và nội dung để bác sĩ sửa lại */
+    }
+  };
+  /** Ghi bệnh án đang nhập, không hiện thông báo; ném lỗi để nơi gọi xử lý. */
+  const putRecord = async () => {
+    const rec = await put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue());
+    setData((prev) => (prev ? { ...prev, visit: { ...prev.visit, record: rec } } : prev));
+  };
+  /** Lưu cả bệnh án và đơn thuốc nháp trước khi rời màn hình (gửi CLS, tạm hoãn, kết thúc). */
+  const saveDraft = async (): Promise<boolean> => {
+    if (rows.some((r) => r.medicineId) || v.prescription) return saveRx(true);
+    try {
+      await run('record', putRecord);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const requeue = async () => {
+    if (!(await saveDraft())) return;
+    try {
+      await run('requeue', () => post(`/doctor/visits/${id}/requeue`));
+      nav('/bac-si/hang-doi');
+    } catch {
+      /* toast đã hiển thị trong run() */
+    }
   };
   const sendLabs = async () => {
+    if (!(await saveDraft())) return;
     try {
-      await run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()));
       await run('lab', () => post(`/doctor/visits/${id}/lab-orders`, { serviceIds: labPick }), 'Đã gửi chỉ định. Bệnh nhân ra quầy lễ tân đóng phí.');
       setLabPick([]);
       nav('/bac-si/hang-doi');
@@ -153,7 +195,7 @@ export default function Exam() {
       /* toast đã hiển thị trong run() */
     }
   };
-  const saveRx = async () => {
+  const saveRx = async (quiet = false) => {
     const validItems = rows.filter((r) => r.medicineId);
     if (validItems.length === 0 && !v.prescription) {
       message.warning('Vui lòng chọn ít nhất một thuốc trước khi lưu đơn');
@@ -161,14 +203,33 @@ export default function Exam() {
     }
     setSaving('rx');
     try {
+      // Đơn có dòng > 30 ngày: lưu bệnh án trước để mã ICD-10 mạn tính có hiệu lực.
+      // Đơn đều <= 30 ngày: lưu đơn trước, vì máy chủ không cho đổi khỏi mã mạn tính khi đơn nháp cũ còn dòng > 30 ngày.
+      const recordFirst = validItems.some((r) => r.days > 30);
+      if (recordFirst) await putRecord();
       const r = await put(`/doctor/visits/${id}/prescription`, {
         note: rxNote,
         items: validItems.map(({ key, ...r }) => r),
       });
       setWarnings(r.warnings);
-      message.success(validItems.length > 0 ? 'Đã lưu đơn thuốc' : 'Đã xóa đơn thuốc');
-      await load();
-      setWarnings(r.warnings);
+      setData((prev) => (prev ? { ...prev, visit: { ...prev.visit, prescription: r.prescription } } : prev));
+      if (r.prescription) {
+        setRows(
+          r.prescription.items.map((it: any, i: number) => ({
+            key: i,
+            medicineId: it.medicineId,
+            dosePerTime: it.dosePerTime,
+            timesPerDay: it.timesPerDay,
+            days: it.days,
+            usage: it.usage,
+            overrideReason: it.overrideReason ?? undefined,
+          })),
+        );
+      } else {
+        setRows([]);
+      }
+      if (!recordFirst) await putRecord();
+      if (!quiet) message.success(validItems.length > 0 ? 'Đã lưu đơn thuốc và bệnh án' : 'Đã xóa đơn thuốc');
       return true;
     } catch (e: any) {
       const w = e.response?.data?.warnings;
@@ -180,19 +241,19 @@ export default function Exam() {
     }
   };
   const finish = async () => {
+    if (!recordForm.getFieldValue('diagnosis')?.trim()) {
+      message.error('Vui lòng ghi chẩn đoán trước khi kết thúc khám');
+      return;
+    }
     if (followUp && !fuChoice.slot) {
       message.error('Vui lòng chọn khung giờ tái khám hoặc tắt Hẹn tái khám');
       return;
     }
     setFinishing(true);
     try {
-      await run('record', () => put(`/doctor/visits/${id}/record`, recordForm.getFieldsValue()));
-      if (rows.some((r) => r.medicineId) || v.prescription) {
-        if (!(await saveRx())) {
-          // Đóng modal để bác sĩ thấy ngay cảnh báo & ô nhập lý do kê tiếp.
-          setFinishOpen(false);
-          return;
-        }
+      if (!(await saveDraft())) {
+        setFinishOpen(false);
+        return;
       }
       const r = await run('finish', () => post(`/doctor/visits/${id}/finish`, followUp && fuChoice.slot ? { followUp: { date: fuChoice.date, slot: fuChoice.slot } } : {}));
       setFinishOpen(false);
@@ -206,8 +267,11 @@ export default function Exam() {
         ),
       });
       nav('/bac-si/hang-doi');
-    } catch {
-      /* toast đã hiển thị trong run() */
+    } catch (e: any) {
+      if (e?.response?.status === 409) {
+        setFuChoice((c) => ({ ...c, slot: undefined }));
+        setFuReloadKey((k) => k + 1);
+      }
     } finally {
       setFinishing(false);
     }
@@ -231,8 +295,8 @@ export default function Exam() {
         <Space>
           {v.status === 'WAITING' && <Button type="primary" loading={saving === 'call'} onClick={call}>Gọi vào khám</Button>}
           {editable && (
-            <Popconfirm title="Đưa bệnh nhân về hàng chờ (giữ ưu tiên)?" onConfirm={() => run('', () => post(`/doctor/visits/${id}/requeue`)).then(() => nav('/bac-si/hang-doi')).catch(() => {})}>
-              <Button>Tạm hoãn</Button>
+            <Popconfirm title="Đưa bệnh nhân về hàng chờ (giữ ưu tiên)?" onConfirm={requeue}>
+              <Button loading={saving === 'requeue'}>Tạm hoãn</Button>
             </Popconfirm>
           )}
           {editable && (
@@ -246,7 +310,7 @@ export default function Exam() {
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={8}>
           <Card size="small" title="Thông tin bệnh nhân" style={{ marginBottom: 16 }}>
-            {p.allergies && <Alert type="error" showIcon message={<>Dị ứng: <b>{p.allergies}</b></>} style={{ marginBottom: 12 }} />}
+            {p.allergies && <Alert type="error" showIcon title={<>Dị ứng: <b>{p.allergies}</b></>} style={{ marginBottom: 12 }} />}
             <Descriptions size="small" column={1}>
               <Descriptions.Item label="Ngày sinh">{fmtDate(p.dob)}</Descriptions.Item>
               <Descriptions.Item label="Tiền sử">{p.medicalHistory || '—'}</Descriptions.Item>
@@ -344,12 +408,12 @@ export default function Exam() {
           <Card
             size="small"
             title="Đơn thuốc"
-            extra={editable && <Button icon={<SaveOutlined />} loading={saving === 'rx'} onClick={saveRx}>Lưu đơn</Button>}
+            extra={editable && <Button icon={<SaveOutlined />} loading={saving === 'rx'} onClick={() => saveRx()}>Lưu đơn</Button>}
           >
             {editable ? (
               <>
                 {warnings.length > 0 && (
-                  <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Cảnh báo kê đơn" description={warnings.map((w) => <div key={w.index}>{w.message}. Ghi lý do ở dòng tương ứng để kê tiếp.</div>)} />
+                  <Alert type="warning" showIcon style={{ marginBottom: 12 }} title="Cảnh báo kê đơn" description={warnings.map((w) => <div key={w.index}>{w.message}. Ghi lý do ở dòng tương ứng để kê tiếp.</div>)} />
                 )}
                 <Table
                   size="small"
@@ -446,7 +510,7 @@ export default function Exam() {
         <Space style={{ marginBottom: 12 }}>
           <Switch checked={followUp} onChange={setFollowUp} /> Hẹn tái khám
         </Space>
-        {followUp && <SlotPicker fixedDoctorId={v.doctorId} value={fuChoice} onChange={setFuChoice} />}
+        {followUp && <SlotPicker fixedDoctorId={v.doctorId} value={fuChoice} onChange={setFuChoice} reloadKey={fuReloadKey} />}
       </Modal>
       <Modal
         open={addendumOpen}

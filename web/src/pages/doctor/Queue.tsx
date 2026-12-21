@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { App, Button, Card, Col, Empty, Row, Statistic, Table, Tag } from 'antd';
 import { ReloadOutlined, SoundOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
-import { ageText, fmtTime, genderText, useInterval } from '../../format';
+import { ageText, fmtDate, fmtTime, genderText, today, useInterval } from '../../format';
 import { PRIORITY, StatusTag, VISIT_STATUS } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
@@ -13,7 +13,12 @@ export default function DoctorQueue() {
   const { message } = App.useApp();
   const nav = useNavigate();
   const [data, setData] = useState<{ waiting: any[]; others: any[] }>();
-  const load = useCallback(() => get('/doctor/queue').then(setData), []);
+  const [callingKey, setCallingKey] = useState<string>('');
+  const load = useCallback(() => {
+    get('/doctor/queue')
+      .then(setData)
+      .catch((e) => { message.error(errorMessage(e)); setData({ waiting: [], others: [] }); });
+  }, [message]);
   useEffect(() => {
     load();
   }, [load]);
@@ -21,11 +26,16 @@ export default function DoctorQueue() {
   useInterval(load, 60000);
 
   const call = async (id?: number) => {
+    const key = id ? String(id) : 'next';
+    if (callingKey) return;
+    setCallingKey(key);
     try {
       const v = id ? await post(`/doctor/visits/${id}/call`) : await post('/doctor/call-next');
       nav(`/bac-si/kham/${v.id}`);
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setCallingKey('');
     }
   };
 
@@ -35,6 +45,7 @@ export default function DoctorQueue() {
       <b>{v.patient.fullName}</b>
       <div className="muted">
         {v.patient.code} · {genderText(v.patient.gender)} {ageText(v.patient.dob)}
+        {v.status === 'WAITING' && v.date.slice(0, 10) < today() && <Tag color="orange" style={{ marginLeft: 6 }}>Khám dở từ {fmtDate(v.date)}</Tag>}
         {v.patient.allergies && <Tag color="red" style={{ marginLeft: 6 }}>Dị ứng</Tag>}
       </div>
     </>
@@ -47,7 +58,7 @@ export default function DoctorQueue() {
         extra={
           <>
             <Button icon={<ReloadOutlined />} onClick={load} />
-            <Button type="primary" size="large" icon={<SoundOutlined />} disabled={!data?.waiting.length || !!inExam} onClick={() => call()}>
+            <Button type="primary" size="large" icon={<SoundOutlined />} loading={callingKey === 'next'} disabled={!data?.waiting.length || !!inExam || !!callingKey} onClick={() => call()}>
               Gọi bệnh nhân tiếp theo
             </Button>
           </>
@@ -63,6 +74,7 @@ export default function DoctorQueue() {
           <Row align="middle" justify="space-between" gutter={12}>
             <Col>
               <Tag color="geekblue">Đang khám</Tag> Số {inExam.queueNo} · <b>{inExam.patient.fullName}</b>
+              {inExam.date.slice(0, 10) < today() && <Tag color="orange" style={{ marginLeft: 6 }}>Chưa kết thúc từ {fmtDate(inExam.date)}</Tag>}
             </Col>
             <Col>
               <Button type="primary" onClick={() => nav(`/bac-si/kham/${inExam.id}`)}>Mở màn hình khám</Button>
@@ -86,7 +98,7 @@ export default function DoctorQueue() {
             { title: 'Ưu tiên', render: (_, v) => <StatusTag map={PRIORITY} value={v.priority} /> },
             { title: 'Hẹn', render: (_, v) => v.appointment?.slot ?? '—', width: 70 },
             { title: 'Đến lúc', render: (_, v) => fmtTime(v.arrivedAt), width: 80 },
-            { title: '', render: (_, v) => <Button size="small" disabled={!!inExam} onClick={() => call(v.id)}>Gọi vào</Button> },
+            { title: '', render: (_, v) => <Button size="small" loading={callingKey === String(v.id)} disabled={!!inExam || !!callingKey} onClick={() => call(v.id)}>Gọi vào</Button> },
           ]}
         />
       </Card>

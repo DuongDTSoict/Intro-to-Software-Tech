@@ -19,19 +19,31 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
   const [importSaving, setImportSaving] = useState(false);
   const [adjusting, setAdjusting] = useState<any>(null);
   const [adjustSaving, setAdjustSaving] = useState(false);
+  const [disposingId, setDisposingId] = useState<number | null>(null);
   const [importForm] = Form.useForm();
   const [adjustForm] = Form.useForm();
 
   const load = useCallback(() => {
-    get('/pharmacy/stock').then(setRows);
-    if (!readOnly) get('/pharmacy/txns').then(setTxns);
-  }, [readOnly]);
+    get('/pharmacy/stock')
+      .then(setRows)
+      .catch((e) => { message.error(errorMessage(e)); setRows([]); });
+    if (!readOnly) {
+      get('/pharmacy/txns')
+        .then(setTxns)
+        .catch((e) => { message.error(errorMessage(e)); setTxns([]); });
+    }
+  }, [readOnly, message]);
   useEffect(() => {
     load();
   }, [load]);
 
   const doImport = async () => {
-    const v = await importForm.validateFields();
+    let v: any;
+    try {
+      v = await importForm.validateFields();
+    } catch {
+      return;
+    }
     setImportSaving(true);
     try {
       await post('/pharmacy/import', { ...v, expiry: v.expiry.format('YYYY-MM-DD') });
@@ -46,7 +58,12 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
     }
   };
   const doAdjust = async () => {
-    const v = await adjustForm.validateFields();
+    let v: any;
+    try {
+      v = await adjustForm.validateFields();
+    } catch {
+      return;
+    }
     setAdjustSaving(true);
     try {
       await post(`/pharmacy/batches/${adjusting.id}/adjust`, v);
@@ -60,12 +77,16 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
     }
   };
   const dispose = async (b: any) => {
+    if (disposingId !== null) return;
+    setDisposingId(b.id);
     try {
       await post(`/pharmacy/batches/${b.id}/dispose`, { reason: 'Hủy lô hết hạn' });
       message.success(`Đã hủy lô ${b.lotNo}`);
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setDisposingId(null);
     }
   };
 
@@ -114,7 +135,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
                             <Button size="small" onClick={() => { setAdjusting({ ...b, medicine: m }); adjustForm.setFieldsValue({ quantity: b.quantity, reason: '' }); }}>Kiểm kê</Button>
                             {b.expiry.slice(0, 10) < today && (
                               <Popconfirm title={`Hủy toàn bộ ${b.quantity} ${m.unit} của lô ${b.lotNo}?`} onConfirm={() => dispose(b)}>
-                                <Button size="small" danger>Hủy lô</Button>
+                                <Button size="small" danger loading={disposingId === b.id} disabled={disposingId !== null}>Hủy lô</Button>
                               </Popconfirm>
                             )}
                           </Space>
@@ -183,7 +204,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
           ]}
         />
       )}
-      <Modal open={importing} title="Nhập kho theo lô" okText="Nhập kho" onOk={doImport} confirmLoading={importSaving} onCancel={() => setImporting(false)} destroyOnHidden>
+      <Modal open={importing} title="Nhập kho theo lô" okText="Nhập kho" onOk={doImport} confirmLoading={importSaving} onCancel={() => { setImporting(false); importForm.resetFields(); }} destroyOnHidden>
         <Form form={importForm} layout="vertical">
           <Form.Item name="medicineId" label="Thuốc" rules={[{ required: true, message: 'Chọn thuốc' }]}>
             <Select showSearch optionFilterProp="label" options={rows?.filter((m) => m.active).map((m) => ({ value: m.id, label: `${m.name} ${m.strength ?? ''} (${m.unit})` }))} />

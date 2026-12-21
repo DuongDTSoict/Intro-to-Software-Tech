@@ -22,6 +22,9 @@ export class MailService {
       port: Number(process.env.SMTP_PORT) || 587,
       secure: Number(process.env.SMTP_PORT) === 465,
       auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
     });
     return this.transporter;
   }
@@ -42,7 +45,10 @@ export class MailService {
         this.log.warn(`Gửi email thất bại tới ${to}: ${error}`);
       }
     }
-    await this.prisma.emailLog.create({ data: { kind, to, subject, body: html, status, error } });
+    // Ẩn mã OTP 6 số khi ghi vào bảng EmailLog để quản trị không xem được mã thật.
+    const logSubject = kind === 'OTP' ? subject.replace(/\b\d{6}\b/g, '••••••') : subject;
+    const logBody = kind === 'OTP' ? html.replace(/\b\d{6}\b/g, '••••••') : html;
+    await this.prisma.emailLog.create({ data: { kind, to, subject: logSubject, body: logBody, status, error } });
     return status;
   }
 }

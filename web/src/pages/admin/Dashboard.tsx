@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Card, Col, DatePicker, Row, Segmented, Space, Statistic, Table } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
-import { errorMessage, get, api } from '../../api';
+import { blobErrorMessage, errorMessage, get, api } from '../../api';
 import { fmtDate, money } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 import ColumnChart from '../../components/ColumnChart';
@@ -26,14 +26,17 @@ export default function Dashboard() {
   const { message } = App.useApp();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(13, 'day'), dayjs()]);
   const [s, setS] = useState<any>();
+  const [loading, setLoading] = useState(false);
   const [view, setView] = useState<'chart' | 'table'>('chart');
   const reqRef = useRef(0);
 
   const load = useCallback(() => {
     const req = ++reqRef.current;
+    setLoading(true);
     get('/admin/stats', { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') })
       .then((data) => { if (req === reqRef.current) setS(data); })
-      .catch((e) => { if (req === reqRef.current) message.error(errorMessage(e)); });
+      .catch((e) => { if (req === reqRef.current) message.error(errorMessage(e)); })
+      .finally(() => { if (req === reqRef.current) setLoading(false); });
   }, [range, message]);
   useEffect(() => {
     load();
@@ -53,7 +56,7 @@ export default function Dashboard() {
       a.click();
       URL.revokeObjectURL(a.href);
     } catch (e) {
-      message.error(errorMessage(e));
+      message.error(await blobErrorMessage(e));
     } finally {
       setExporting(false);
     }
@@ -65,16 +68,16 @@ export default function Dashboard() {
         title="Báo cáo thống kê"
         extra={
           <>
-            <DatePicker.RangePicker value={range} onChange={(v) => v && setRange(v as [Dayjs, Dayjs])} format="DD/MM/YYYY" allowClear={false} disabledDate={(d) => d.isAfter(dayjs())} />
+            <DatePicker.RangePicker value={range} onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])} format="DD/MM/YYYY" allowClear={false} disabledDate={(d) => d.isAfter(dayjs())} />
             <Button icon={<DownloadOutlined />} onClick={exportAll} loading={exporting}>Xuất Excel</Button>
           </>
         }
       />
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Doanh thu" value={s?.totals.revenue ?? 0} formatter={(v) => money(Number(v))} loading={!s} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Lượt khám" value={s?.totals.visits ?? 0} loading={!s} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Bệnh nhân đến khám" value={s?.totals.uniquePatients ?? 0} loading={!s} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Hồ sơ / bác sĩ" value={s ? `${s.totals.patients} / ${s.totals.doctors}` : ''} loading={!s} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="Doanh thu" value={s?.totals.revenue ?? 0} formatter={(v) => money(Number(v))} loading={loading && !s} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="Lượt khám" value={s?.totals.visits ?? 0} loading={loading && !s} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="Bệnh nhân đến khám" value={s?.totals.uniquePatients ?? 0} loading={loading && !s} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="Hồ sơ / bác sĩ" value={s ? `${s.totals.patients} / ${s.totals.doctors}` : '—'} loading={loading && !s} /></Card></Col>
       </Row>
       <Card
         size="small"
@@ -114,9 +117,9 @@ export default function Dashboard() {
           <Card size="small" title="Doanh thu theo bác sĩ">
             <Table
               size="small"
-              rowKey="name"
+              rowKey={(r: any) => String(r.id ?? r.name)}
               pagination={false}
-              loading={!s}
+              loading={loading && !s}
               dataSource={s?.byDoctor}
               columns={[
                 { title: 'Bác sĩ', dataIndex: 'name' },
@@ -141,7 +144,7 @@ export default function Dashboard() {
               size="small"
               rowKey={(r: any) => r.kind + r.name}
               pagination={{ pageSize: 8 }}
-              loading={!s}
+              loading={loading && !s}
               dataSource={s?.byService}
               columns={[
                 { title: 'Khoản', dataIndex: 'name' },

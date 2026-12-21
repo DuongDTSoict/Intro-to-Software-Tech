@@ -2,28 +2,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const selfFile = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(selfFile);
 const repoRoot = path.resolve(__dirname, '..', '..');
 const targets = [
   path.join(repoRoot, 'server', 'src'),
+  path.join(repoRoot, 'server', 'prisma'),
+  path.join(repoRoot, 'server', 'scripts'),
+  path.join(repoRoot, 'server', 'test'),
   path.join(repoRoot, 'web', 'src'),
+  path.join(repoRoot, 'web', 'test'),
 ];
 
 const RULES = [
   {
     name: 'mojibake',
     message: 'Phát hiện chuỗi tiếng Việt lỗi mã hóa (mojibake)',
-    regex: /Ã[¡£©ª¬­³´¹º]|Ä‘|Æ[°¡]|á[»º]|â€|Â·|\uFFFD/,
+    regex: /Ã[¡£©ª¬­³´¹º€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]|Ä[‘’“”]|Æ[°¡¯]|á[»º¼½¾]|â€|Â·|\uFFFD/,
   },
   {
     name: 'debugger',
     message: 'Còn sót câu lệnh debugger',
-    regex: /\bdebugger\s*;/,
+    regex: /\bdebugger\b/,
   },
   {
     name: 'default-secret',
     message: 'Còn sót secret mẫu mặc định trong mã nguồn',
-    regex: /doi-chuoi-bi-mat|MOCK_VNPAY_SECRET/,
+    regex: /doi-chuoi-bi-mat|MOCK_VNPAY_SECRET|dev-data-key-chi-dung-khi-phat-trien/,
   },
   {
     name: 'dom-remove-event-target',
@@ -33,8 +38,8 @@ const RULES = [
   },
   {
     name: 'dangerous-html',
-    message: 'Sử dụng dangerouslySetInnerHTML tiềm ẩn nguy cơ XSS',
-    regex: /dangerouslySetInnerHTML/,
+    message: 'Sử dụng API HTML không an toàn tiềm ẩn nguy cơ XSS',
+    regex: /dangerouslySetInnerHTML|\binnerHTML\b|\bouterHTML\b|\bdocument\.write\s*\(/,
   },
 ];
 
@@ -53,6 +58,7 @@ let filesScanned = 0;
 
 for (const dir of targets) {
   for (const file of walk(dir)) {
+    if (path.resolve(file) === path.resolve(selfFile)) continue;
     filesScanned++;
     const ext = path.extname(file);
     const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);

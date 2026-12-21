@@ -20,11 +20,13 @@ export default function Book() {
   const [doctorName, setDoctorName] = useState('');
 
   useEffect(() => {
-    get('/me/profiles').then((p) => {
-      setProfiles(p);
-      setPatientId(p[0]?.id);
-    });
-  }, []);
+    get('/me/profiles')
+      .then((p) => {
+        setProfiles(p);
+        setPatientId(p[0]?.id);
+      })
+      .catch((e) => message.error(errorMessage(e)));
+  }, [message]);
 
   useEffect(() => {
     if (!choice.doctorId) {
@@ -32,9 +34,9 @@ export default function Book() {
       return;
     }
     let alive = true;
-    get('/catalog/doctors').then((ds) => {
-      if (alive) setDoctorName(ds.find((d: any) => d.id === choice.doctorId)?.fullName ?? '');
-    });
+    get('/catalog/doctors')
+      .then((ds) => { if (alive) setDoctorName(ds.find((d: any) => d.id === choice.doctorId)?.fullName ?? ''); })
+      .catch(() => { if (alive) setDoctorName(''); });
     return () => { alive = false; };
   }, [choice.doctorId]);
 

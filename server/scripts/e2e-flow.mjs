@@ -21,7 +21,7 @@ function check(name, cond, extra = '') {
   if (!cond) failures++;
 }
 const login = async (email) => (await ok(null, 'POST', '/auth/login', { email, password: '123456' })).accessToken;
-const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 
 const [pat, rec, docAn, docXn, ph, admin] = await Promise.all(
   ['benhnhan', 'letan', 'bs.an', 'bs.xn', 'duocsi', 'admin'].map((u) => login(`${u}@phongkham.vn`)),
@@ -97,30 +97,37 @@ check('Đủ kết quả -> Chờ khám, ưu tiên đầu hàng', pos >= 0 && q2
 
 // 7. Chẩn đoán, kê đơn
 await ok(docAn, 'POST', `/doctor/visits/${visit.id}/call`);
-await ok(docAn, 'PUT', `/doctor/visits/${visit.id}/record`, { pulse: 80, symptoms: 'Đau thượng vị, ợ chua', icd10: 'K21.9', diagnosis: 'Trào ngược dạ dày thực quản', advice: 'Ăn chậm, tránh đồ cay' });
+await ok(docAn, 'PUT', `/doctor/visits/${visit.id}/record`, { pulse: 80, symptoms: 'Đau thượng vị, ợ chua', icd10: 'J00', diagnosis: 'Viêm mũi họng cấp', advice: 'Nghỉ ngơi' });
 const meds = await ok(docAn, 'GET', '/catalog/medicines');
 const amox = meds.find((m) => m.name === 'Amoxicillin');
 const ome = meds.find((m) => m.name === 'Omeprazole');
 const para = meds.find((m) => m.name === 'Paracetamol');
+const blockedAcute = await call(docAn, 'PUT', `/doctor/visits/${visit.id}/prescription`, { items: [{ medicineId: ome.id, dosePerTime: 1, timesPerDay: 1, days: 45 }] });
+check('Bệnh cấp tính (J00) kê 45 ngày bị chặn', blockedAcute.status === 400, blockedAcute.data?.message);
+await ok(docAn, 'PUT', `/doctor/visits/${visit.id}/record`, { pulse: 80, symptoms: 'Đau thượng vị, ợ chua', icd10: 'K21.9', diagnosis: 'Trào ngược dạ dày thực quản', advice: 'Ăn chậm, tránh đồ cay' });
 const warn = await call(docAn, 'PUT', `/doctor/visits/${visit.id}/prescription`, { items: [{ medicineId: amox.id, dosePerTime: 1, timesPerDay: 2, days: 5 }] });
 check('Cảnh báo dị ứng, bắt ghi lý do', warn.status === 400 && warn.data.warnings?.length === 1, warn.data.warnings?.[0]?.message);
-const tooLong = await call(docAn, 'PUT', `/doctor/visits/${visit.id}/prescription`, { items: [{ medicineId: ome.id, dosePerTime: 1, timesPerDay: 1, days: 45 }] });
+const dupPrior = await call(docAn, 'PUT', `/doctor/visits/${visit.id}/prescription`, { items: [{ medicineId: ome.id, dosePerTime: 1, timesPerDay: 1, days: 14 }] });
+check('Cảnh báo trùng hoạt chất với thuốc đang dùng, bắt ghi lý do', dupPrior.status === 400 && dupPrior.data?.warnings?.length >= 1, dupPrior.data?.warnings?.[0]?.message);
+const tooLong = await call(docAn, 'PUT', `/doctor/visits/${visit.id}/prescription`, { items: [{ medicineId: ome.id, dosePerTime: 1, timesPerDay: 1, days: 45, overrideReason: 'Tiếp tục phác đồ GERD mạn tính' }] });
 check('Quá 30 ngày bị chặn (K21 nằm trong danh mục 90 ngày nên vẫn cho)', tooLong.status < 400);
 const rx = await ok(docAn, 'PUT', `/doctor/visits/${visit.id}/prescription`, {
   items: [
-    { medicineId: ome.id, dosePerTime: 1, timesPerDay: 1, days: 14 },
-    { medicineId: para.id, dosePerTime: 1, timesPerDay: 2, days: 3 },
+    { medicineId: ome.id, dosePerTime: 1, timesPerDay: 1, days: 14, overrideReason: 'Tiếp tục điều trị triệu chứng' },
+    { medicineId: para.id, dosePerTime: 1, timesPerDay: 2, days: 3, overrideReason: 'Tiếp tục điều trị triệu chứng' },
   ],
 });
 check('BS6 Kê đơn', rx.prescription.items.length === 2);
+const examSvc = services.find((s) => s.type === 'EXAM' && s.specialtyId === an.specialtyId) ?? services.find((s) => s.type === 'EXAM');
+const examFee = examSvc ? examSvc.price : 0;
 const fin = await ok(docAn, 'POST', `/doctor/visits/${visit.id}/finish`, {});
-check('Kết thúc khám -> hóa đơn cuối lượt = khám + thuốc', fin.invoice.total === 150000 + 14 * ome.price + 6 * para.price, String(fin.invoice.total));
+check('Kết thúc khám -> hóa đơn cuối lượt = khám + thuốc', fin.invoice.total === examFee + 14 * ome.price + 6 * para.price, String(fin.invoice.total));
 
 // 8. Thu tiền cuối lượt: bệnh nhân chỉ mua Omeprazole
 const inv = await ok(rec, 'GET', `/reception/invoices/${fin.invoice.id}`);
 const omeItem = inv.visit.prescription.items.find((i) => i.medicineId === ome.id);
 const inv2 = await ok(rec, 'POST', `/reception/invoices/${fin.invoice.id}/purchase`, { itemIds: [omeItem.id] });
-check('Mua một phần: hóa đơn chỉ tính phần mua', inv2.total === 150000 + 14 * ome.price);
+check('Mua một phần: hóa đơn chỉ tính phần mua', inv2.total === examFee + 14 * ome.price);
 await ok(rec, 'POST', `/reception/invoices/${inv2.id}/pay-cash`);
 const stockMid = (await ok(ph, 'GET', '/pharmacy/stock')).find((m) => m.id === ome.id);
 check('Thu tiền -> kho giữ chỗ', stockMid.reserved >= 14);

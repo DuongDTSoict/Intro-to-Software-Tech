@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Badge, Button, Card, Checkbox, Col, Empty, Form, List, Modal, Popconfirm, Radio, Row, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { PlusOutlined, ReloadOutlined, UserAddOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
@@ -11,28 +11,36 @@ import { useLive } from '../../live';
 
 /** LT3 Tiếp nhận bệnh nhân, LT4 Phân phòng khám, cùng hàng đợi của cả phòng khám hôm nay. */
 export default function ReceptionQueue() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [appts, setAppts] = useState<any[]>();
   const [visits, setVisits] = useState<any[]>();
   const [rooms, setRooms] = useState<any[]>([]);
   const [walkIn, setWalkIn] = useState(false);
   const [moving, setMoving] = useState<any>(null);
+  const [busyAppt, setBusyAppt] = useState<number | null>(null);
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
 
   const load = useCallback(() => {
-    get('/reception/appointments', { date: today() }).then(setAppts);
-    get('/reception/visits', { date: today() }).then(setVisits);
-  }, []);
+    get('/reception/appointments', { date: today() })
+      .then(setAppts)
+      .catch((e) => { message.error(errorMessage(e)); setAppts([]); });
+    get('/reception/visits', { date: today() })
+      .then(setVisits)
+      .catch((e) => { message.error(errorMessage(e)); setVisits([]); });
+  }, [message]);
   useEffect(() => {
     load();
-    get('/catalog/rooms').then(setRooms);
+    get('/catalog/rooms').then(setRooms).catch(() => setRooms([]));
   }, [load]);
   useLive(['queue', 'appointments'], load);
   useInterval(load, 60000);
 
   const checkIn = async (a: any, emergency = false) => {
+    if (busyAppt !== null) return;
+    setBusyAppt(a.id);
     try {
       const v = await post(`/reception/appointments/${a.id}/check-in`, { emergency });
-      Modal.success({
+      modal.success({
         title: 'Đã tiếp nhận',
         content: (
           <>
@@ -46,16 +54,22 @@ export default function ReceptionQueue() {
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setBusyAppt(null);
     }
   };
 
   const cancelVisit = async (id: number) => {
+    if (cancellingId !== null) return;
+    setCancellingId(id);
     try {
       await post(`/reception/visits/${id}/cancel`);
       message.success('Đã hủy lượt khám');
       load();
     } catch (e) {
       message.error(errorMessage(e));
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -78,8 +92,8 @@ export default function ReceptionQueue() {
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={12} md={6}><Card size="small"><Statistic title="Lịch hẹn chờ tiếp nhận" value={pending.length} /></Card></Col>
         <Col xs={12} md={6}><Card size="small"><Statistic title="Đang chờ / đang khám" value={count(['WAITING', 'IN_EXAM'])} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Chờ thu tiền" value={count(['AWAITING_LAB_PAYMENT', 'AWAITING_PAYMENT'])} valueStyle={{ color: '#d48806' }} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Hoàn tất" value={count(['COMPLETED'])} valueStyle={{ color: '#389e0d' }} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="Chờ thu tiền" value={count(['AWAITING_LAB_PAYMENT', 'AWAITING_PAYMENT'])} styles={{ content: { color: '#d48806' } }} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="Hoàn tất" value={count(['COMPLETED'])} styles={{ content: { color: '#389e0d' } }} /></Card></Col>
       </Row>
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={9}>
@@ -92,11 +106,11 @@ export default function ReceptionQueue() {
                 renderItem={(a: any) => (
                   <List.Item
                     actions={[
-                      <Button key="in" type="primary" size="small" onClick={() => checkIn(a)}>
+                      <Button key="in" type="primary" size="small" loading={busyAppt === a.id} disabled={busyAppt !== null} onClick={() => checkIn(a)}>
                         Tiếp nhận
                       </Button>,
-                      <Popconfirm key="em" title="Tiếp nhận ca ưu tiên/cấp cứu?" onConfirm={() => checkIn(a, true)}>
-                        <Button size="small" danger>
+                      <Popconfirm key="em" title="Tiếp nhận ca ưu tiên/cấp cứu?" onConfirm={() => checkIn(a, true)} disabled={busyAppt !== null}>
+                        <Button size="small" danger disabled={busyAppt !== null}>
                           Ưu tiên
                         </Button>
                       </Popconfirm>,
@@ -135,8 +149,8 @@ export default function ReceptionQueue() {
                     v.status === 'WAITING' && (
                       <Space size={4}>
                         <Button size="small" onClick={() => setMoving(v)}>Đổi phòng</Button>
-                        <Popconfirm title="Bệnh nhân bỏ về? Hủy lượt khám này." onConfirm={() => cancelVisit(v.id)}>
-                          <Button size="small" danger type="text">Hủy</Button>
+                        <Popconfirm title="Bệnh nhân bỏ về? Hủy lượt khám này." onConfirm={() => cancelVisit(v.id)} disabled={cancellingId !== null}>
+                          <Button size="small" danger type="text" loading={cancellingId === v.id} disabled={cancellingId !== null}>Hủy</Button>
                         </Popconfirm>
                       </Space>
                     ),
@@ -165,10 +179,11 @@ function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
   const [creating, setCreating] = useState(false);
   const [creatingSaving, setCreatingSaving] = useState(false);
   const [form] = Form.useForm();
+  const suggestReqRef = useRef(0);
 
   useEffect(() => {
     if (open) {
-      get('/catalog/specialties', { clinical: true }).then(setSpecialties);
+      get('/catalog/specialties', { clinical: true }).then(setSpecialties).catch(() => setSpecialties([]));
       setPatientId(undefined);
       setCreatedPatient(null);
       setSpecialtyId(undefined);
@@ -178,15 +193,28 @@ function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
     }
   }, [open]);
   useEffect(() => {
+    setSuggest([]);
+    setPick(undefined);
     if (!specialtyId) return;
-    get('/reception/suggest', { specialtyId }).then((s) => {
-      setSuggest(s);
-      setPick(s[0] ? `${s[0].doctorId}-${s[0].roomId}` : undefined);
-    });
-  }, [specialtyId]);
+    const reqId = ++suggestReqRef.current;
+    get('/reception/suggest', { specialtyId })
+      .then((s) => {
+        if (reqId !== suggestReqRef.current) return;
+        setSuggest(s);
+        setPick(s[0] ? `${s[0].doctorId}-${s[0].roomId}` : undefined);
+      })
+      .catch((e) => {
+        if (reqId === suggestReqRef.current) message.error(errorMessage(e));
+      });
+  }, [specialtyId, message]);
 
   const createPatient = async () => {
-    const v = fromFormValues(await form.validateFields());
+    let v: any;
+    try {
+      v = fromFormValues(await form.validateFields());
+    } catch {
+      return;
+    }
     setCreatingSaving(true);
     try {
       const p = await post('/reception/patients', v);
@@ -236,11 +264,11 @@ function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
             <Empty description="Không có bác sĩ chuyên khoa này làm việc hôm nay" />
           ) : (
             <Radio.Group style={{ width: '100%', marginTop: 8 }} value={pick} onChange={(e) => setPick(e.target.value)}>
-              <Space direction="vertical" style={{ width: '100%' }}>
+              <Space orientation="vertical" style={{ width: '100%' }}>
                 {suggest.map((s, i) => (
                   <Radio key={`${s.doctorId}-${s.roomId}`} value={`${s.doctorId}-${s.roomId}`}>
                     Phòng <b>{s.roomCode}</b> · BS {s.doctorName} · ca {s.shift} · <Tag color={s.waiting ? 'gold' : 'green'}>{s.waiting} người chờ</Tag>
-                    {i === 0 && <Tag color="cyan">Gợi ý</Tag>}
+                    {s.ended ? <Tag>đã hết ca</Tag> : i === 0 && <Tag color="cyan">Gợi ý</Tag>}
                   </Radio>
                 ))}
               </Space>
@@ -253,7 +281,7 @@ function WalkInModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
           Ca cấp cứu / nhóm ưu tiên (người cao tuổi, trẻ nhỏ, phụ nữ có thai...)
         </Checkbox>
       </div>
-      <Modal open={creating} title="Lập hồ sơ cho khách chưa có tài khoản" onOk={createPatient} confirmLoading={creatingSaving} onCancel={() => setCreating(false)} okText="Lập hồ sơ" width={720} destroyOnHidden>
+      <Modal open={creating} title="Lập hồ sơ cho khách chưa có tài khoản" onOk={createPatient} confirmLoading={creatingSaving} onCancel={() => { setCreating(false); form.resetFields(); }} okText="Lập hồ sơ" width={720} destroyOnHidden>
         <PatientForm form={form} />
       </Modal>
     </Modal>
@@ -272,7 +300,7 @@ function MoveModal({ visit, rooms, onClose, onDone }: { visit: any; rooms: any[]
     setDoctorId(undefined);
   }, [visit]);
   useEffect(() => {
-    if (room) get('/catalog/doctors', { specialtyId: room.specialtyId }).then(setDoctors);
+    if (room) get('/catalog/doctors', { specialtyId: room.specialtyId }).then(setDoctors).catch(() => setDoctors([]));
     else setDoctors([]);
   }, [room]);
   const save = async () => {
@@ -290,10 +318,10 @@ function MoveModal({ visit, rooms, onClose, onDone }: { visit: any; rooms: any[]
   };
   return (
     <Modal open={!!visit} title={`Đổi phòng · ${visit?.patient.fullName}`} onOk={save} confirmLoading={saving} onCancel={onClose} okText="Đổi" okButtonProps={{ disabled: !roomId }}>
-      <Space direction="vertical" style={{ width: '100%' }}>
+      <Space orientation="vertical" style={{ width: '100%' }}>
         <Select placeholder="Phòng mới" style={{ width: '100%' }} value={roomId} onChange={(v) => { setRoomId(v); setDoctorId(undefined); }} options={rooms.filter((r) => r.type === 'EXAM' && r.status === 'ACTIVE').map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }))} />
         <Select placeholder="Bác sĩ (giữ nguyên nếu bỏ trống)" allowClear style={{ width: '100%' }} value={doctorId} onChange={setDoctorId} options={doctors.map((d) => ({ value: d.id, label: d.fullName }))} />
-        <Typography.Text type="secondary">Bệnh nhân nhận số thứ tự mới ở phòng mới.</Typography.Text>
+        <Typography.Text type="secondary">Đổi sang phòng khác thì bệnh nhân nhận số thứ tự mới; chỉ đổi bác sĩ trong cùng phòng thì giữ số cũ.</Typography.Text>
       </Space>
     </Modal>
   );

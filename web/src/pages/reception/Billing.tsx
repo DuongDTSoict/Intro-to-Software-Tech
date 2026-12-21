@@ -9,6 +9,8 @@ import MoneyInput from '../../components/MoneyInput';
 import { InvoiceDoc, PrintModal } from '../../components/Prints';
 import { useLive } from '../../live';
 
+type BusyAction = '' | 'discount' | 'purchase' | 'pay' | 'vnpay' | 'cancel';
+
 /** LT5 Lập hóa đơn (tự lấy từ chỉ định và đơn thuốc), LT6 Thu tiền. */
 export default function Billing() {
   const { message } = App.useApp();
@@ -18,11 +20,17 @@ export default function Billing() {
   const [printing, setPrinting] = useState<any>(null);
   const [vnpay, setVnpay] = useState<any>(null);
   const [discountDraft, setDiscountDraft] = useState<number>(0);
+  const [busy, setBusy] = useState<BusyAction>('');
+  const opQueueRef = useRef<Promise<any>>(Promise.resolve());
 
   const load = useCallback(() => {
-    get('/reception/invoices', { status: 'PENDING' }).then(setPending);
-    get('/reception/invoices', { status: 'PAID', date: today() }).then(setPaid);
-  }, []);
+    get('/reception/invoices', { status: 'PENDING' })
+      .then(setPending)
+      .catch((e) => { message.error(errorMessage(e)); setPending([]); });
+    get('/reception/invoices', { status: 'PAID', date: today() })
+      .then(setPaid)
+      .catch((e) => { message.error(errorMessage(e)); setPaid([]); });
+  }, [message]);
   useEffect(() => {
     load();
   }, [load]);
@@ -39,57 +47,115 @@ export default function Billing() {
     setSelectedId(inv.id);
   };
 
-  const commitDiscount = async (nextValue?: number) => {
-    if (!selected) return null;
-    const raw = nextValue ?? discountDraft;
-    const v = Math.max(0, Math.min(selected.total, Number(raw) || 0));
+  // Xếp hàng tuần tự các thao tác lên hóa đơn (chống đua onBlur discount vs togglePurchase / pay / VNPAY).
+  const enqueue = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const next = opQueueRef.current.then(fn, fn);
+    opQueueRef.current = next.catch(() => undefined);
+    return next;
+  };
+
+  const commitDiscountInner = async (inv: any, rawValue: number) => {
+    const v = Math.max(0, Math.min(inv.total, Math.round(Number(rawValue) || 0)));
     setDiscountDraft(v);
-    if (v === selected.discount) return selected;
-    const updated = await post(`/reception/invoices/${selected.id}/discount`, { discount: v });
+    if (v === inv.discount) return inv;
+    const updated = await post(`/reception/invoices/${inv.id}/discount`, { discount: v });
     replace(updated);
     return updated;
   };
 
-  const pay = async () => {
-    try {
-      const current = await commitDiscount();
-      if (!current) return;
-      const inv = await post(`/reception/invoices/${current.id}/pay-cash`);
-      message.success('Đã thu tiền');
-      setPrinting(inv);
-      load();
-    } catch (e) {
-      message.error(errorMessage(e));
-    }
+  const handleDiscountBlur = () => {
+    if (!selected || busy) return;
+    const snap = selected;
+    const draft = discountDraft;
+    if (Math.max(0, Math.min(snap.total, Math.round(Number(draft) || 0))) === snap.discount) return;
+    enqueue(async () => {
+      setBusy('discount');
+      try {
+        await commitDiscountInner(snap, draft);
+      } catch (e) {
+        message.error(errorMessage(e));
+      } finally {
+        setBusy('');
+      }
+    });
   };
-  const openVnpay = async () => {
-    try {
-      const current = await commitDiscount();
-      if (current) setVnpay(current);
-    } catch (e) {
-      message.error(errorMessage(e));
-    }
+
+  const pay = () => {
+    if (!selected || busy) return;
+    const snap = selected;
+    const draft = discountDraft;
+    const shownAmount = snap.total - Math.max(0, Math.min(snap.total, Math.round(Number(draft) || 0)));
+    enqueue(async () => {
+      setBusy('pay');
+      try {
+        const current = await commitDiscountInner(snap, draft);
+        // Gửi kèm số tiền đang hiện trên màn hình: hóa đơn bị sửa ở máy khác thì máy chủ từ chối thu.
+        const inv = await post(`/reception/invoices/${current.id}/pay-cash`, { expectedAmount: shownAmount });
+        message.success('Đã thu tiền');
+        setPrinting(inv);
+        load();
+      } catch (e) {
+        message.error(errorMessage(e));
+        load();
+      } finally {
+        setBusy('');
+      }
+    });
   };
-  const togglePurchase = async (itemIds: number[]) => {
-    try {
-      replace(await post(`/reception/invoices/${selected.id}/purchase`, { itemIds }));
-    } catch (e) {
-      message.error(errorMessage(e));
-    }
+
+  const openVnpay = () => {
+    if (!selected || busy) return;
+    const snap = selected;
+    const draft = discountDraft;
+    enqueue(async () => {
+      setBusy('vnpay');
+      try {
+        const current = await commitDiscountInner(snap, draft);
+        setVnpay(current);
+      } catch (e) {
+        message.error(errorMessage(e));
+      } finally {
+        setBusy('');
+      }
+    });
   };
-  const cancelLab = async () => {
-    try {
-      await post(`/reception/invoices/${selected.id}/cancel-lab`);
-      message.success('Đã hủy chỉ định. Bệnh nhân quay lại hàng chờ của bác sĩ.');
-      setSelectedId(undefined);
-      load();
-    } catch (e) {
-      message.error(errorMessage(e));
-    }
+
+  const togglePurchase = (itemIds: number[]) => {
+    if (!selected || busy) return;
+    const snap = selected;
+    enqueue(async () => {
+      setBusy('purchase');
+      try {
+        replace(await post(`/reception/invoices/${snap.id}/purchase`, { itemIds }));
+      } catch (e) {
+        message.error(errorMessage(e));
+      } finally {
+        setBusy('');
+      }
+    });
+  };
+
+  const cancelLab = () => {
+    if (!selected || busy) return;
+    const id = selected.id;
+    enqueue(async () => {
+      setBusy('cancel');
+      try {
+        await post(`/reception/invoices/${id}/cancel-lab`);
+        message.success('Đã hủy chỉ định. Bệnh nhân quay lại hàng chờ của bác sĩ.');
+        setSelectedId(undefined);
+        load();
+      } catch (e) {
+        message.error(errorMessage(e));
+      } finally {
+        setBusy('');
+      }
+    });
   };
 
   const rx = selected?.visit.prescription;
   const rxItems = rx?.items ?? [];
+  const totalPaidToday = (paid ?? []).reduce((s, i: any) => s + i.total - i.discount, 0);
 
   return (
     <>
@@ -108,7 +174,7 @@ export default function Billing() {
                       dataSource={pending ?? []}
                       locale={{ emptyText: <Empty description="Không có hóa đơn chờ thu" /> }}
                       renderItem={(inv: any) => (
-                        <List.Item onClick={() => setSelectedId(inv.id)} style={{ cursor: 'pointer', background: selected?.id === inv.id ? '#f0fdfa' : undefined, paddingInline: 8, borderRadius: 6 }}>
+                        <List.Item onClick={() => !busy && setSelectedId(inv.id)} style={{ cursor: busy ? 'wait' : 'pointer', background: selected?.id === inv.id ? '#f0fdfa' : undefined, paddingInline: 8, borderRadius: 6 }}>
                           <List.Item.Meta
                             title={<>{inv.visit.patient.fullName} <Tag color={inv.type === 'LAB' ? 'purple' : 'gold'}>{INVOICE_TYPE[inv.type]}</Tag></>}
                             description={`${inv.visit.patient.code} · Phòng ${inv.visit.room.code} · số ${inv.visit.queueNo}`}
@@ -132,26 +198,27 @@ export default function Billing() {
                         <Descriptions.Item label="Bệnh nhân">{selected.visit.patient.fullName} ({selected.visit.patient.code})</Descriptions.Item>
                         <Descriptions.Item label="Bác sĩ">{selected.visit.doctor.fullName}</Descriptions.Item>
                       </Descriptions>
-                      {selected.type === 'LAB' && <Alert type="info" showIcon style={{ margin: '8px 0' }} message="Tiền cận lâm sàng thu trước khi làm. Sau khi thu, phiếu chuyển đến phòng thực hiện." />}
+                      {selected.type === 'LAB' && <Alert type="info" showIcon style={{ margin: '8px 0' }} title="Tiền cận lâm sàng thu trước khi làm. Sau khi thu, phiếu chuyển đến phòng thực hiện." />}
                       {selected.type === 'FINAL' && rxItems.length > 0 && (
                         <Card size="small" type="inner" title="Thuốc bệnh nhân mua tại phòng khám" style={{ margin: '8px 0' }}>
                           <Checkbox.Group
                             style={{ width: '100%' }}
+                            disabled={!!busy}
                             value={rxItems.filter((i: any) => i.purchased && i.clinicQuantity > 0).map((i: any) => i.id)}
                             onChange={(ids) => togglePurchase(ids as number[])}
                           >
-                            <Space direction="vertical" style={{ width: '100%' }}>
+                            <Space orientation="vertical" style={{ width: '100%' }}>
                               {rxItems.map((i: any) => (
-                                <Checkbox key={i.id} value={i.id} disabled={i.clinicQuantity === 0}>
-                                  {i.medicine.name} {i.medicine.strength} · {i.clinicQuantity} {i.medicine.unit} × {money(i.medicine.price)}
+                                <Checkbox key={i.id} value={i.id} disabled={i.clinicQuantity === 0 || !!busy}>
+                                  {i.medicine.name} {i.medicine.strength} · {i.clinicQuantity} {i.medicine.unit} × {money(i.unitPrice ?? i.medicine.price)}
                                   {i.outsideQuantity > 0 && <Tag color="orange" style={{ marginLeft: 6 }}>thiếu kho, mua ngoài {i.outsideQuantity}</Tag>}
                                 </Checkbox>
                               ))}
                             </Space>
                           </Checkbox.Group>
                           <div style={{ marginTop: 8 }}>
-                            <Button size="small" onClick={() => togglePurchase(rxItems.filter((i: any) => i.clinicQuantity > 0).map((i: any) => i.id))}>Mua tất cả</Button>{' '}
-                            <Button size="small" onClick={() => togglePurchase([])}>Không mua thuốc</Button>
+                            <Button size="small" loading={busy === 'purchase'} disabled={!!busy} onClick={() => togglePurchase(rxItems.filter((i: any) => i.clinicQuantity > 0).map((i: any) => i.id))}>Mua tất cả</Button>{' '}
+                            <Button size="small" loading={busy === 'purchase'} disabled={!!busy} onClick={() => togglePurchase([])}>Không mua thuốc</Button>
                           </div>
                         </Card>
                       )}
@@ -180,9 +247,10 @@ export default function Billing() {
                                   size="small"
                                   max={selected.total}
                                   step={10000}
+                                  disabled={!!busy}
                                   value={discountDraft}
                                   onChange={(v) => setDiscountDraft(Math.min(selected.total, Number(v) || 0))}
-                                  onBlur={() => { commitDiscount().catch((e) => message.error(errorMessage(e))); }}
+                                  onBlur={handleDiscountBlur}
                                   style={{ width: 140 }}
                                 />
                               </Table.Summary.Cell>
@@ -196,15 +264,16 @@ export default function Billing() {
                       />
                       <Space wrap style={{ marginTop: 16, width: '100%', justifyContent: 'flex-end' }}>
                         {selected.type === 'LAB' && (
-                          <Popconfirm title="Bệnh nhân không đồng ý làm cận lâm sàng? Hủy chỉ định." onConfirm={cancelLab}>
-                            <Button danger>Hủy chỉ định</Button>
+                          <Popconfirm key={`cancel-${selected.id}`} title="Bệnh nhân không đồng ý làm cận lâm sàng? Hủy chỉ định." onConfirm={cancelLab}>
+                            <Button danger loading={busy === 'cancel'} disabled={!!busy}>Hủy chỉ định</Button>
                           </Popconfirm>
                         )}
-                        <Button icon={<QrcodeOutlined />} size="large" onClick={openVnpay}>
+                        <Button icon={<QrcodeOutlined />} size="large" loading={busy === 'vnpay'} disabled={!!busy} onClick={openVnpay}>
                           Thanh toán VNPAY
                         </Button>
-                        <Popconfirm title={`Xác nhận đã nhận ${money(Math.max(0, selected.total - discountDraft))} tiền mặt?`} onConfirm={pay}>
-                          <Button type="primary" size="large" icon={<DollarOutlined />}>
+                        {/* key theo hóa đơn: danh sách tự tải lại mà đổi hóa đơn đang chọn thì hộp xác nhận phải đóng. */}
+                        <Popconfirm key={`pay-${selected.id}`} title={`Xác nhận đã nhận ${money(Math.max(0, selected.total - discountDraft))} tiền mặt?`} onConfirm={pay}>
+                          <Button type="primary" size="large" icon={<DollarOutlined />} loading={busy === 'pay'} disabled={!!busy}>
                             Thu tiền mặt
                           </Button>
                         </Popconfirm>
@@ -233,10 +302,10 @@ export default function Billing() {
                   { title: 'Số tiền', render: (_, i) => money(i.total - i.discount), align: 'right' },
                   { title: '', render: (_, i) => <Button size="small" icon={<PrinterOutlined />} onClick={() => setPrinting(i)}>In</Button> },
                 ]}
-                summary={(data) => (
+                summary={() => (
                   <Table.Summary.Row>
-                    <Table.Summary.Cell index={0} colSpan={4} align="right"><b>Tổng thu</b></Table.Summary.Cell>
-                    <Table.Summary.Cell index={1} align="right"><b>{money(data.reduce((s, i: any) => s + i.total - i.discount, 0))}</b></Table.Summary.Cell>
+                    <Table.Summary.Cell index={0} colSpan={4} align="right"><b>Tổng thu cả ngày</b></Table.Summary.Cell>
+                    <Table.Summary.Cell index={1} align="right"><b>{money(totalPaidToday)}</b></Table.Summary.Cell>
                     <Table.Summary.Cell index={2} />
                   </Table.Summary.Row>
                 )}
@@ -254,7 +323,11 @@ export default function Billing() {
             setVnpay(null);
             message.success('VNPAY xác nhận đã thanh toán');
             load();
-            setPrinting(await get(`/reception/invoices/${id}`));
+            try {
+              setPrinting(await get(`/reception/invoices/${id}`));
+            } catch (e) {
+              message.error(errorMessage(e));
+            }
           }}
         />
       )}
@@ -277,18 +350,28 @@ function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () =>
   const [left, setLeft] = useState(0);
   const paidCalled = useRef(false);
   const checking = useRef(false);
+  const createReqRef = useRef(0);
 
   const create = useCallback(async () => {
+    const reqId = ++createReqRef.current;
     setError(undefined);
     setState('PENDING');
+    setLink(undefined);
     try {
-      setLink(await post('/payments/vnpay/create', { invoiceId: invoice.id }));
+      const res = await post('/payments/vnpay/create', { invoiceId: invoice.id });
+      if (reqId === createReqRef.current) setLink(res);
     } catch (e) {
-      setError(errorMessage(e));
+      if (reqId === createReqRef.current) setError(errorMessage(e));
     }
   }, [invoice.id]);
+
+  // Tránh StrictMode tạo 2 giao dịch trùng khi vừa mở modal (giao dịch đầu sẽ bị đánh EXPIRED).
   useEffect(() => {
-    create();
+    const t = window.setTimeout(() => { create(); }, 0);
+    return () => {
+      window.clearTimeout(t);
+      createReqRef.current++;
+    };
   }, [create]);
 
   const check = useCallback(async () => {
@@ -296,7 +379,8 @@ function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () =>
     checking.current = true;
     try {
       const st = await get('/payments/vnpay/status', { txnRef: link.txnRef });
-      if (st.invoiceStatus === 'PAID') {
+      // Xét trạng thái của chính giao dịch này: hóa đơn có thể đã thu bằng cách khác trong khi tiền VNPAY cần hoàn.
+      if (st.status === 'SUCCESS') {
         if (!paidCalled.current) {
           paidCalled.current = true;
           onPaid();
@@ -320,7 +404,11 @@ function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () =>
     return () => clearInterval(t);
   }, [link]);
 
-  const expired = !!link && left === 0;
+  const expired = !!link && (left === 0 || state === 'EXPIRED');
+  const needsRefund = state === 'SUCCESS_NEEDS_REFUND';
+  const failed = state === 'FAILED';
+  const blocked = expired || failed || needsRefund;
+
   return (
     <Modal open title={`Thanh toán VNPAY · HD${String(invoice.id).padStart(6, '0')}`} onCancel={onClose} footer={null} width={520} destroyOnHidden>
       {error ? (
@@ -328,19 +416,27 @@ function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () =>
       ) : !link ? (
         <div style={{ textAlign: 'center', padding: 32 }}><Spin /></div>
       ) : (
-        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+        <Space orientation="vertical" style={{ width: '100%' }} size="middle">
           {link.mock && (
-            <Alert type="warning" showIcon message="Đang dùng cổng VNPAY giả lập" description="Chưa cấu hình mã TmnCode của VNPAY sandbox. Cổng giả lập ký và gửi IPN giống VNPAY thật để thử luồng." />
+            <Alert type="warning" showIcon title="Đang dùng cổng VNPAY giả lập" description="Chưa cấu hình mã TmnCode của VNPAY sandbox. Cổng giả lập ký và gửi IPN giống VNPAY thật để thử luồng." />
           )}
           <Row gutter={16}>
             <Col span={12}><Statistic title="Số tiền" value={money(link.amount)} /></Col>
-            <Col span={12}><Statistic title="Đường dẫn hết hạn sau" value={`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`} valueStyle={{ color: left < 120 ? '#dc2626' : undefined }} /></Col>
+            <Col span={12}><Statistic title="Đường dẫn hết hạn sau" value={`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`} styles={{ content: { color: left < 120 ? '#dc2626' : undefined } }} /></Col>
           </Row>
           <Typography.Text type="secondary">Mã giao dịch: {link.txnRef}</Typography.Text>
-          {state === 'FAILED' && <Alert type="error" showIcon message="Giao dịch không thành công hoặc khách đã hủy. Tạo đường dẫn mới để thử lại." />}
-          {expired && <Alert type="error" showIcon message="Đường dẫn đã hết hạn (15 phút). Tạo đường dẫn mới." />}
+          {needsRefund && (
+            <Alert
+              type="error"
+              showIcon
+              title="Giao dịch đã trừ tiền nhưng không khớp hóa đơn — cần đối soát hoàn tiền"
+              description="Hóa đơn vừa đổi số tiền, đã thu cách khác hoặc thiếu tồn kho lúc VNPAY xác nhận. Báo quản trị viên hoàn tiền ở trang Hóa đơn, tab Cần hoàn VNPAY."
+            />
+          )}
+          {failed && <Alert type="error" showIcon title="Giao dịch không thành công hoặc khách đã hủy. Tạo đường dẫn mới để thử lại." />}
+          {expired && !needsRefund && <Alert type="error" showIcon title="Đường dẫn đã hết hạn hoặc bị thay thế bởi thao tác khác. Tạo đường dẫn mới." />}
           <Space wrap>
-            <Button type="primary" size="large" icon={<ExportOutlined />} href={link.url} target="_blank" disabled={expired || state === 'FAILED'}>
+            <Button type="primary" size="large" icon={<ExportOutlined />} href={link.url} target="_blank" disabled={blocked}>
               Mở trang thanh toán
             </Button>
             <Button
@@ -356,10 +452,10 @@ function VnpayModal({ invoice, onClose, onPaid }: { invoice: any; onClose: () =>
             >
               Sao chép đường dẫn
             </Button>
-            {(expired || state === 'FAILED') && <Button onClick={create}>Tạo đường dẫn mới</Button>}
+            {(expired || failed) && !needsRefund && <Button onClick={create}>Tạo đường dẫn mới</Button>}
           </Space>
-          {!expired && state !== 'FAILED' && (
-            <Alert type="info" showIcon icon={<Spin size="small" />} message="Đang chờ VNPAY xác nhận (IPN)…" description="Hóa đơn tự chuyển sang đã thu khi máy chủ nhận được xác nhận hợp lệ từ VNPAY. Không cần bấm gì thêm." />
+          {!blocked && (
+            <Alert type="info" showIcon icon={<Spin size="small" />} title="Đang chờ VNPAY xác nhận (IPN)…" description="Hóa đơn tự chuyển sang đã thu khi máy chủ nhận được xác nhận hợp lệ từ VNPAY. Không cần bấm gì thêm." />
           )}
         </Space>
       )}

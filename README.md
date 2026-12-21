@@ -18,13 +18,13 @@
 ## Chạy trên máy mới
 
 Cần có:
-1. **Node.js 20** trở lên.
+1. **Node.js 22.18+** trở lên (khuyến nghị để chạy trực tiếp unit test TypeScript; bản cũ hơn vẫn build và chạy server bình thường).
 2. **SQL Server** (bản Express là đủ), đăng nhập bằng Windows. Bật TCP/IP ở cổng 1433: mở *SQL Server Configuration Manager* → *SQL Server Network Configuration* → *Protocols for SQLEXPRESS* → bật **TCP/IP** → trong *IP Addresses*, mục *IPAll* đặt **TCP Port = 1433** → khởi động lại dịch vụ SQL Server.
 
 Sau đó chạy:
 
 ```bat
-clinic\start.bat
+start.bat
 ```
 
 Lần đầu, script tự làm hết: cài thư viện, tạo `server/.env` (kèm khóa mã hóa ngẫu nhiên), tạo cơ sở dữ liệu `PhongKham`, **nạp đầy đủ dữ liệu demo**, build rồi mở trang đăng nhập http://localhost:3000/dang-nhap (mỗi lần chạy lại đều phải đăng nhập lại). Những lần sau chỉ cần chạy lại `start.bat`.
@@ -50,12 +50,12 @@ Dữ liệu nằm trong `server/prisma/demo-data.json.gz` và được nạp khi
 
 Số định danh (CCCD) được mã hóa bằng `DATA_KEY` trong `server/.env`. Nếu `.env` bị tạo lại hoặc chép từ máy khác sau khi đã nạp dữ liệu, CCCD sẽ hiện "[không giải mã được]": chỉ cần chạy lại `start.bat` (hoặc `npm run db:seed`), hệ thống tự mã hóa lại bằng khóa hiện tại.
 
-Nếu khi nạp có báo "Không chụp được bản demo", là do dịch vụ SQL Server không có quyền ghi vào thư mục `clinic/backup`. Dữ liệu vẫn dùng bình thường; cấp quyền ghi cho thư mục đó rồi chạy `npm run demo:snapshot`.
+Nếu khi nạp có báo "Không chụp được bản demo", là do dịch vụ SQL Server không có quyền ghi vào thư mục `backup`. Dữ liệu vẫn dùng bình thường; hệ thống tự thử lưu vào thư mục backup mặc định của SQL Server hoặc chạy `npm run demo:snapshot`.
 
 ## Chạy khi phát triển
 
 ```bash
-cd clinic/server
+cd server
 cp .env.example .env        # sửa DATABASE_URL nếu cần
 npm install
 npx prisma db push          # tạo bảng
@@ -67,11 +67,11 @@ npm install
 npm run dev                 # giao diện ở http://localhost:5173 (tự chuyển /api sang cổng 3000)
 ```
 
-Kiểm thử qua API, khi máy chủ đang chạy (hai script này tạo thêm dữ liệu thật mỗi lần chạy):
+Kiểm thử qua API, khi máy chủ đang chạy (hai script này tạo thêm dữ liệu thật mỗi lần chạy; dùng `npm run demo:reset` để khôi phục):
 
 ```bash
-node clinic/server/scripts/e2e-flow.mjs
-node clinic/server/scripts/e2e-features.mjs
+node server/scripts/e2e-flow.mjs
+node server/scripts/e2e-features.mjs
 ```
 
 ## Tài khoản mẫu (mật khẩu `123456`)
@@ -104,6 +104,7 @@ Các quy tắc nghiệp vụ được kiểm tra ở máy chủ:
 - Đến muộn quá 15 phút thì mất ưu tiên theo giờ hẹn.
 - Thu tiền cận lâm sàng trước khi làm.
 - Hóa đơn đã thu không sửa được, chỉ hoàn tiền khi có quản trị viên duyệt.
+- Khách đã trả qua VNPAY nhưng hóa đơn không ghi nhận được (link hết hạn, đổi số tiền, thiếu kho): giao dịch vào tab *Cần hoàn VNPAY* ở trang Hóa đơn để quản trị viên hoàn và xác nhận.
 - Thu tiền thuốc thì giữ chỗ trong kho; dược sĩ phát thì mới trừ kho.
 - Bệnh án tự khóa khi lượt khám hoàn tất.
 - Đơn thuốc tối đa 30 ngày, hoặc 90 ngày cho bệnh mạn tính.

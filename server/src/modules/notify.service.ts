@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { MailService, mailLayout } from '../common/mail.service';
 import { ApptStatus } from '../common/constants';
-import { escapeHtml, slotDateTime } from '../common/util';
+import { dateOnly, escapeHtml, slotDateTime, todayStr } from '../common/util';
 
 const REMIND_BEFORE_MS = 24 * 3600_000;
 
@@ -85,7 +85,7 @@ export class NotifyService implements OnModuleInit {
       where: {
         status: ApptStatus.BOOKED,
         remindedAt: null,
-        date: { gte: new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z'), lte: new Date(now + 2 * 86400_000) },
+        date: { gte: dateOnly(todayStr()), lte: new Date(now + 2 * 86400_000) },
       },
       select: { id: true, date: true, slot: true },
     });
@@ -99,7 +99,7 @@ export class NotifyService implements OnModuleInit {
       const a = await this.load(c.id);
       const to = a && this.recipient(a);
       if (!a || !to) continue;
-      await this.mail.send('REMINDER', to, `Nhắc lịch khám ngày mai lúc ${a.slot}`, mailLayout('Nhắc lịch khám', `${this.details(a)}<p>Hẹn gặp bạn tại phòng khám. Nếu không đến được, vui lòng hủy lịch để nhường khung giờ cho người khác.</p>`));
+      await this.mail.send('REMINDER', to, `Nhắc lịch khám lúc ${a.slot} ngày ${a.date.toISOString().slice(0, 10).split('-').reverse().join('/')}`, mailLayout('Nhắc lịch khám', `${this.details(a)}<p>Hẹn gặp bạn tại phòng khám. Nếu không đến được, vui lòng hủy lịch để nhường khung giờ cho người khác.</p>`));
       sent++;
     }
     if (sent) this.log.log(`Đã gửi ${sent} email nhắc lịch`);

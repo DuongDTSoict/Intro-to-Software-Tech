@@ -1,26 +1,26 @@
 // Xuất toàn bộ dữ liệu hiện tại ra prisma/demo-data.json.gz để người khác clone về có dữ liệu y hệt.
 // Dùng: npm run demo:export   (cần build server trước: npm run build)
-// - Số định danh được giải mã bằng DATA_KEY của máy này; máy nhận sẽ mã hóa lại bằng khóa của họ.
-// - Email Gmail thật được thay bằng địa chỉ @example.com, mật khẩu mọi tài khoản đặt về 123456, bỏ bảng mã OTP.
-require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const bcrypt = require('bcryptjs');
-const { PrismaClient, Prisma } = require('@prisma/client');
+const { PrismaClient } = require('@prisma/client');
+const { loadEnvFile } = require('./load-env.cjs');
+
+loadEnvFile();
+if (!fs.existsSync(path.resolve(__dirname, '../dist/common/crypto.js'))) {
+  console.error('Chưa build server. Chạy "npm run build" trong thư mục server trước.');
+  process.exit(1);
+}
 const { decryptText } = require('../dist/common/crypto');
 
 const p = new PrismaClient();
 const OUT = path.resolve(__dirname, '../prisma/demo-data.json.gz');
-
-// Thứ tự nạp (bảng cha trước). OtpCode không xuất.
 const TABLES = ['Account', 'Specialty', 'Room', 'Staff', 'Patient', 'WorkSchedule', 'Service', 'Medicine', 'Batch', 'Appointment', 'Visit',
   'MedicalRecord', 'LabOrder', 'Prescription', 'PrescriptionItem', 'StockTxn', 'Invoice', 'InvoiceItem', 'PaymentTxn', 'AuditLog', 'EmailLog'];
 
-// Người thật đã thử đăng ký trên máy (tài khoản không thuộc @phongkham.vn hay @example.com):
-// đổi email, họ tên, số điện thoại sang dữ liệu giả. Danh sách lấy từ cơ sở dữ liệu lúc xuất, không ghi trong mã.
 const FAKE_NAMES = ['Lương Thu Trang', 'Cao Minh Tú', 'Đoàn Văn Hải', 'Hà Thị Ngọc', 'Tạ Quang Vinh', 'Kiều Minh Anh', 'Lưu Đức Thịnh', 'Âu Thị Hạnh'];
-const swaps = []; // [chuỗi thật, chuỗi giả]
+const swaps = [];
 const scrub = (s) => {
   if (typeof s !== 'string') return s;
   for (const [a, b] of swaps) s = s.split(a).join(b);
@@ -40,21 +40,29 @@ const isReal = (email) => !/@(phongkham\.vn|example\.com)$/i.test(email);
       swaps.push([pt.fullName, FAKE_NAMES[k++ % FAKE_NAMES.length]]);
     }
   }
-  swaps.sort((x, y) => y[0].length - x[0].length); // thay chuỗi dài trước
+  swaps.sort((x, y) => y[0].length - x[0].length);
   const data = {};
+  let decryptErrors = 0;
   for (const t of TABLES) {
     const model = t[0].toLowerCase() + t.slice(1);
     let rows = await p[model].findMany({ orderBy: { id: 'asc' } });
     rows = rows.map((r) => {
-      for (const k of Object.keys(r)) r[k] = scrub(r[k]);
+      for (const k2 of Object.keys(r)) r[k2] = scrub(r[k2]);
       if (t === 'Account') r.passwordHash = hash;
       if (t === 'Patient') {
         r.nationalId = decryptText(r.nationalId);
-        if (realPatients.has(r.id)) { r.phone = `09${String(10000000 + r.id * 7919).slice(-8)}`; r.nationalId = null; }
+        if (r.nationalId === '[không giải mã được]') decryptErrors++;
+        if (realPatients.has(r.id)) {
+          r.phone = `09${String(10000000 + r.id * 7919).slice(-8)}`;
+          r.nationalId = null;
+        }
       }
       return r;
     });
     data[t] = rows;
+  }
+  if (decryptErrors > 0) {
+    throw new Error(`Có ${decryptErrors} số định danh không giải mã được (DATA_KEY không khớp). Đã hủy xuất demo-data.json.gz để tránh hỏng dữ liệu.`);
   }
   const [{ latest }] = await p.$queryRawUnsafe("SELECT CONVERT(varchar(10), MAX([date]), 23) AS latest FROM Visit");
   const json = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), dataDate: latest, tables: data });

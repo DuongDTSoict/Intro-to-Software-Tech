@@ -4,12 +4,21 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { ApptStatus, InvoiceStatus, Priority, Role, Rules, VisitStatus } from '../common/constants';
-import { dateOnly, dateToStr, posInt, required, slotDateTime, todayStr, toMinutes } from '../common/util';
+import { lockRow } from '../common/db-locks';
+import { dateOnly, dateToStr, localDayEndExclusive, localDayStart, nonNegInt, optStr, posInt, reqArr, reqStr, slotDateTime, todayStr, toMinutes, VN_OFFSET_MS } from '../common/util';
 import { AppointmentService } from './appointment.service';
 import { QueueService } from './queue.service';
 import { BillingService, invoiceInclude } from './billing.service';
 import { patientData } from './patient.controller';
 import { createPatientWithCode } from './auth.controller';
+
+function shiftCoversSlot(startTime: string, endTime: string, slot: string): boolean {
+  const m = toMinutes(slot);
+  return toMinutes(startTime) <= m && m + Rules.SLOT_MINUTES <= toMinutes(endTime);
+}
+
+/** Giờ hiện tại HH:MM theo giờ Việt Nam. */
+const nowHhMm = () => new Date(Date.now() + VN_OFFSET_MS).toISOString().slice(11, 16);
 
 @Roles(Role.RECEPTIONIST, Role.ADMIN)
 @Controller('reception')
@@ -25,7 +34,7 @@ export class ReceptionController {
   // ---------- LT1 Tra cứu và lập hồ sơ ----------
   @Get('patients')
   patients(@Query('q') q = '') {
-    const s = q.trim();
+    const s = typeof q === 'string' ? q.trim() : '';
     return this.prisma.patient.findMany({
       where: s ? { OR: [{ code: { contains: s } }, { fullName: { contains: s } }, { phone: { contains: s } }] } : undefined,
       orderBy: { id: 'desc' },
@@ -43,7 +52,7 @@ export class ReceptionController {
 
   @Post('patients')
   async createPatient(@CurrentUser() user: AuthUser, @Body() body: any) {
-    const fullName = required(body.fullName, 'Nhập họ tên').trim();
+    const fullName = reqStr(body?.fullName, 'Nhập họ tên', 200);
     const p = await createPatientWithCode(this.prisma, (code) =>
       this.prisma.patient.create({ data: { ...patientData(body), fullName, code } }),
     );
@@ -63,8 +72,9 @@ export class ReceptionController {
   @Get('appointments')
   async appointments(@Query('date') date = todayStr(), @Query('doctorId') doctorId?: string) {
     await this.appts.markNoShows();
+    const docId = doctorId ? posInt(doctorId, 'doctorId') : undefined;
     return this.prisma.appointment.findMany({
-      where: { date: dateOnly(date), ...(doctorId ? { doctorId: Number(doctorId) } : {}) },
+      where: { date: dateOnly(date), ...(docId ? { doctorId: docId } : {}) },
       include: { patient: true, doctor: { include: { specialty: true } }, visits: { select: { id: true, status: true, queueNo: true } } },
       orderBy: [{ slot: 'asc' }],
     });
@@ -72,64 +82,105 @@ export class ReceptionController {
 
   @Post('appointments')
   book(@CurrentUser() user: AuthUser, @Body() body: any) {
-    return this.appts.book(user, { patientId: Number(body.patientId), doctorId: Number(body.doctorId), date: body.date, slot: body.slot, reason: body.reason });
+    return this.appts.book(user, {
+      patientId: posInt(body?.patientId, 'Hồ sơ bệnh nhân'),
+      doctorId: posInt(body?.doctorId, 'Bác sĩ'),
+      date: body?.date,
+      slot: body?.slot,
+      reason: optStr(body?.reason, 500) ?? undefined,
+    });
   }
 
   @Post('appointments/:id/cancel')
   cancel(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { reason: string }) {
-    return this.appts.cancel(user, id, body.reason);
+    return this.appts.cancel(user, id, body?.reason);
   }
 
   @Post('appointments/:id/reschedule')
   reschedule(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: any) {
-    return this.appts.reschedule(user, id, { doctorId: Number(body.doctorId), date: body.date, slot: body.slot });
+    return this.appts.reschedule(user, id, {
+      doctorId: posInt(body?.doctorId, 'Bác sĩ'),
+      date: body?.date,
+      slot: body?.slot,
+    });
   }
 
-  /** Quy tắc 6: lịch bị ảnh hưởng khi bác sĩ không còn lịch làm việc ở khung giờ đó -> cần lễ tân liên hệ đổi. */
+  /** Quy tắc 6: lịch bị ảnh hưởng khi bác sĩ không còn ca (hoặc bác sĩ/phòng ngừng hoạt động). Batch query (không N+1). */
   @Get('appointments-affected')
   async affected() {
     const list = await this.prisma.appointment.findMany({
       where: { status: ApptStatus.BOOKED, date: { gte: dateOnly(todayStr()) } },
-      include: { patient: true, doctor: { include: { specialty: true } } },
+      include: {
+        patient: true,
+        doctor: { include: { specialty: true, account: { select: { status: true } } } },
+      },
       orderBy: [{ date: 'asc' }, { slot: 'asc' }],
     });
-    const out: typeof list = [];
-    for (const a of list) {
-      const sch = await this.prisma.workSchedule.findMany({ where: { staffId: a.doctorId, date: a.date } });
-      const m = toMinutes(a.slot);
-      if (!sch.some((s) => toMinutes(s.startTime) <= m && m < toMinutes(s.endTime))) out.push(a);
+    if (!list.length) return [];
+
+    const doctorIds = [...new Set(list.map((a) => a.doctorId))];
+    const minDate = list[0].date;
+    const maxDate = list[list.length - 1].date;
+    const schedules = await this.prisma.workSchedule.findMany({
+      where: { staffId: { in: doctorIds }, date: { gte: minDate, lte: maxDate } },
+      include: { room: { select: { status: true } } },
+    });
+    const byKey = new Map<string, typeof schedules>();
+    for (const s of schedules) {
+      const k = `${s.staffId}|${dateToStr(s.date)}`;
+      const arr = byKey.get(k) ?? [];
+      arr.push(s);
+      byKey.set(k, arr);
     }
-    return out;
+
+    return list.filter((a) => {
+      if (!a.doctor.active || a.doctor.account.status !== 'ACTIVE' || a.doctor.doctorType !== 'EXAM') return true;
+      const sch = byKey.get(`${a.doctorId}|${dateToStr(a.date)}`) ?? [];
+      return !sch.some((s) => s.room.status === 'ACTIVE' && shiftCoversSlot(s.startTime, s.endTime, a.slot));
+    });
   }
 
   // ---------- LT3 Tiếp nhận, LT4 Phân phòng ----------
   /** Gợi ý bác sĩ và phòng đúng chuyên khoa, ít người chờ nhất trong ngày. Lễ tân quyết định. */
   @Get('suggest')
   async suggest(@Query('specialtyId') specialtyId: string) {
+    const specId = posInt(specialtyId, 'specialtyId');
     const today = dateOnly(todayStr());
     const schedules = await this.prisma.workSchedule.findMany({
-      where: { date: today, staff: { specialtyId: Number(specialtyId), doctorType: 'EXAM', active: true } },
+      where: {
+        date: today,
+        room: { type: 'EXAM', status: 'ACTIVE' },
+        staff: { specialtyId: specId, doctorType: 'EXAM', active: true, account: { status: 'ACTIVE' } },
+      },
       include: { staff: true, room: true },
+      orderBy: { startTime: 'asc' },
     });
+    const now = nowHhMm();
     const seen = new Map<string, any>();
     for (const s of schedules) {
       const key = `${s.staffId}-${s.roomId}`;
-      if (seen.has(key)) continue;
+      // Cùng bác sĩ, cùng phòng có hai ca: hiện ca chưa kết thúc.
+      if (seen.has(key) && !seen.get(key).ended) continue;
       const waiting = await this.prisma.visit.count({ where: { date: today, doctorId: s.staffId, status: { in: [VisitStatus.WAITING, VisitStatus.IN_EXAM] } } });
-      seen.set(key, { doctorId: s.staffId, doctorName: s.staff.fullName, roomId: s.roomId, roomCode: s.room.code, shift: `${s.startTime}–${s.endTime}`, waiting });
+      seen.set(key, { doctorId: s.staffId, doctorName: s.staff.fullName, roomId: s.roomId, roomCode: s.room.code, shift: `${s.startTime}–${s.endTime}`, ended: s.endTime <= now, waiting });
     }
-    return [...seen.values()].sort((a, b) => a.waiting - b.waiting);
+    // Ca đã hết xếp cuối: phòng trống vì bác sĩ đã về không được thành gợi ý đầu tiên.
+    return [...seen.values()].sort((a, b) => Number(a.ended) - Number(b.ended) || a.waiting - b.waiting);
   }
 
   private async roomForToday(doctorId: number, slot?: string) {
-    const sch = await this.prisma.workSchedule.findMany({ where: { staffId: doctorId, date: dateOnly(todayStr()) }, orderBy: { startTime: 'asc' } });
+    const sch = await this.prisma.workSchedule.findMany({
+      where: { staffId: doctorId, date: dateOnly(todayStr()), room: { type: 'EXAM', status: 'ACTIVE' } },
+      orderBy: { startTime: 'asc' },
+    });
     if (!sch.length) return null;
     if (slot) {
-      const m = toMinutes(slot);
-      const hit = sch.find((s) => toMinutes(s.startTime) <= m && m < toMinutes(s.endTime));
+      const hit = sch.find((s) => shiftCoversSlot(s.startTime, s.endTime, slot));
       if (hit) return hit.roomId;
     }
-    return sch[0].roomId;
+    // Khách trực tiếp: ca đang diễn ra hoặc sắp tới gần nhất; hết ca thì lấy ca cuối ngày.
+    const now = nowHhMm();
+    return (sch.find((s) => s.endTime > now) ?? sch[sch.length - 1]).roomId;
   }
 
   private async assertExamDoctor(doctorId: number) {
@@ -151,22 +202,42 @@ export class ReceptionController {
   @Post('appointments/:id/check-in')
   async checkIn(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { roomId?: number; emergency?: boolean }) {
     const appt = await this.prisma.appointment.findUnique({ where: { id } });
-    if (!appt) throw new NotFoundException();
+    if (!appt) throw new NotFoundException('Không tìm thấy lịch hẹn');
     if (appt.status !== ApptStatus.BOOKED) throw new BadRequestException('Lịch hẹn không ở trạng thái đã đặt');
     const date = appt.date.toISOString().slice(0, 10);
     if (date !== todayStr()) throw new BadRequestException('Chỉ tiếp nhận lịch hẹn của hôm nay');
-    const roomId = body.roomId ? posInt(body.roomId, 'roomId') : await this.roomForToday(appt.doctorId, appt.slot);
+    await this.assertExamDoctor(appt.doctorId);
+    const roomId = body?.roomId ? posInt(body.roomId, 'roomId') : await this.roomForToday(appt.doctorId, appt.slot);
     if (!roomId) throw new BadRequestException('Bác sĩ không có lịch làm việc hôm nay, hãy chọn phòng');
     await this.assertExamRoom(roomId);
     // Quy tắc 4: đến muộn quá 15 phút thì xếp chung với khách đến trực tiếp.
     const late = Date.now() - slotDateTime(date, appt.slot).getTime() > Rules.LATE_GRACE_MINUTES * 60000;
-    const priority = body.emergency ? Priority.EMERGENCY : late ? Priority.WALK_IN : Priority.APPOINTMENT;
+    const priority = body?.emergency ? Priority.EMERGENCY : late ? Priority.WALK_IN : Priority.APPOINTMENT;
     try {
       const visit = await this.prisma.$transaction(async (tx) => {
+        await lockRow(tx, 'Room', roomId);
+        await lockRow(tx, 'Appointment', id);
         const claimed = await tx.appointment.updateMany({ where: { id, status: ApptStatus.BOOKED }, data: { status: ApptStatus.CHECKED_IN } });
         if (claimed.count === 0) throw new BadRequestException('Lịch hẹn này đã được tiếp nhận hoặc hủy');
+        const open = await tx.visit.findFirst({
+          where: {
+            patientId: appt.patientId,
+            doctorId: appt.doctorId,
+            date: dateOnly(todayStr()),
+            status: { in: [VisitStatus.WAITING, VisitStatus.IN_EXAM, VisitStatus.AWAITING_LAB_PAYMENT, VisitStatus.AWAITING_RESULTS] },
+          },
+        });
+        if (open) throw new BadRequestException(`Bệnh nhân đang có lượt khám số ${open.queueNo} với bác sĩ này chưa hoàn tất`);
         return tx.visit.create({
-          data: { date: dateOnly(todayStr()), patientId: appt.patientId, doctorId: appt.doctorId, roomId, appointmentId: id, priority, queueNo: await this.queue.nextQueueNo(roomId, todayStr(), tx) },
+          data: {
+            date: dateOnly(todayStr()),
+            patientId: appt.patientId,
+            doctorId: appt.doctorId,
+            roomId,
+            appointmentId: id,
+            priority,
+            queueNo: await this.queue.nextQueueNo(roomId, todayStr(), tx),
+          },
           include: { patient: true, room: true, doctor: true },
         });
       });
@@ -183,21 +254,34 @@ export class ReceptionController {
   /** Khách đến trực tiếp không cần lịch hẹn vẫn có lượt khám. */
   @Post('walk-in')
   async walkIn(@CurrentUser() user: AuthUser, @Body() body: { patientId: number; doctorId: number; roomId?: number; emergency?: boolean }) {
-    const patientId = posInt(required(body.patientId, 'Chọn hồ sơ bệnh nhân'), 'patientId');
-    const doctorId = posInt(required(body.doctorId, 'Chọn bác sĩ'), 'doctorId');
+    const patientId = posInt(body?.patientId, 'Hồ sơ bệnh nhân');
+    const doctorId = posInt(body?.doctorId, 'Bác sĩ');
     await this.assertExamDoctor(doctorId);
-    const roomId = body.roomId ? posInt(body.roomId, 'roomId') : await this.roomForToday(doctorId);
+    const roomId = body?.roomId ? posInt(body.roomId, 'roomId') : await this.roomForToday(doctorId);
     if (!roomId) throw new BadRequestException('Bác sĩ không có lịch làm việc hôm nay, hãy chọn phòng');
     await this.assertExamRoom(roomId);
     const patient = await this.prisma.patient.findUnique({ where: { id: patientId } });
     if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
     const visit = await this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, 'Room', roomId);
+      await lockRow(tx, 'Patient', patientId);
       const open = await tx.visit.findFirst({
-        where: { patientId, date: dateOnly(todayStr()), status: { in: [VisitStatus.WAITING, VisitStatus.IN_EXAM] } },
+        where: {
+          patientId,
+          date: dateOnly(todayStr()),
+          status: { in: [VisitStatus.WAITING, VisitStatus.IN_EXAM, VisitStatus.AWAITING_LAB_PAYMENT, VisitStatus.AWAITING_RESULTS] },
+        },
       });
-      if (open) throw new BadRequestException('Bệnh nhân đang có lượt chờ khám hôm nay');
+      if (open) throw new BadRequestException('Bệnh nhân đang có lượt khám chưa hoàn tất hôm nay');
       return tx.visit.create({
-        data: { date: dateOnly(todayStr()), patientId, doctorId, roomId, priority: body.emergency ? Priority.EMERGENCY : Priority.WALK_IN, queueNo: await this.queue.nextQueueNo(roomId, todayStr(), tx) },
+        data: {
+          date: dateOnly(todayStr()),
+          patientId,
+          doctorId,
+          roomId,
+          priority: body?.emergency ? Priority.EMERGENCY : Priority.WALK_IN,
+          queueNo: await this.queue.nextQueueNo(roomId, todayStr(), tx),
+        },
         include: { patient: true, room: true, doctor: true },
       });
     });
@@ -216,59 +300,69 @@ export class ReceptionController {
 
   @Post('visits/:id/room')
   async changeRoom(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { roomId: number; doctorId?: number }) {
-    const v = await this.prisma.visit.findUnique({ where: { id } });
-    if (!v) throw new NotFoundException('Không tìm thấy lượt khám');
-    if (v.status !== VisitStatus.WAITING) throw new BadRequestException('Chỉ đổi phòng khi bệnh nhân đang chờ khám');
-    const roomId = posInt(body.roomId, 'roomId');
+    const roomId = posInt(body?.roomId, 'roomId');
     await this.assertExamRoom(roomId);
-    const doctorId = body.doctorId ? posInt(body.doctorId, 'doctorId') : v.doctorId;
-    if (body.doctorId) await this.assertExamDoctor(doctorId);
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const reqDoctorId = body?.doctorId ? posInt(body.doctorId, 'doctorId') : undefined;
+    if (reqDoctorId) await this.assertExamDoctor(reqDoctorId);
+
+    const { before, updated } = await this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, 'Room', roomId);
+      await lockRow(tx, 'Visit', id);
+      const v = await tx.visit.findUnique({ where: { id } });
+      if (!v) throw new NotFoundException('Không tìm thấy lượt khám');
+      if (v.status !== VisitStatus.WAITING) throw new BadRequestException('Chỉ đổi phòng khi bệnh nhân đang chờ khám');
+      const doctorId = reqDoctorId ?? v.doctorId;
       const visitDate = dateToStr(v.date);
-      return tx.visit.update({
+      const next = await tx.visit.update({
         where: { id },
-        data: { roomId, doctorId, queueNo: await this.queue.nextQueueNo(roomId, visitDate, tx) },
+        // Chỉ đổi bác sĩ trong cùng phòng thì giữ số cũ, không đẩy bệnh nhân xuống cuối hàng.
+        data: { roomId, doctorId, queueNo: v.roomId === roomId ? v.queueNo : await this.queue.nextQueueNo(roomId, visitDate, tx) },
       });
+      return { before: v, updated: next };
     });
-    await this.audit.log(user, 'CHANGE_ROOM', 'Visit', id, { roomId: v.roomId, doctorId: v.doctorId }, { roomId, doctorId });
+    await this.audit.log(user, 'CHANGE_ROOM', 'Visit', id, { roomId: before.roomId, doctorId: before.doctorId }, { roomId, doctorId: updated.doctorId });
     return updated;
   }
 
   @Post('visits/:id/cancel')
   async cancelVisit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    const v = await this.prisma.visit.findUnique({
-      where: { id },
-      include: { record: { select: { id: true } }, labOrders: { select: { id: true }, take: 1 }, invoices: { select: { id: true }, take: 1 } },
-    });
-    if (!v) throw new NotFoundException('Không tìm thấy lượt khám');
-    if (v.status !== VisitStatus.WAITING || v.startedAt !== null || v.record || v.labOrders.length || v.invoices.length) {
-      throw new BadRequestException('Chỉ hủy được khi bệnh nhân chưa được khám và chưa phát sinh bệnh án/chỉ định/hóa đơn');
-    }
-    await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.visit.updateMany({
-        where: { id, status: VisitStatus.WAITING, startedAt: null },
-        data: { status: VisitStatus.CANCELLED, appointmentId: null },
+    const { status, appointmentId } = await this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, 'Visit', id);
+      const v = await tx.visit.findUnique({
+        where: { id },
+        include: { record: { select: { id: true } }, labOrders: { select: { id: true }, take: 1 }, invoices: { select: { id: true }, take: 1 } },
       });
-      if (claimed.count === 0) throw new BadRequestException('Chỉ hủy được khi bệnh nhân chưa được khám');
+      if (!v) throw new NotFoundException('Không tìm thấy lượt khám');
+      if (v.status !== VisitStatus.WAITING || v.startedAt !== null || v.record || v.labOrders.length || v.invoices.length) {
+        throw new BadRequestException('Chỉ hủy được khi bệnh nhân chưa được khám và chưa phát sinh bệnh án/chỉ định/hóa đơn');
+      }
+      await tx.visit.update({ where: { id }, data: { status: VisitStatus.CANCELLED, appointmentId: null } });
       if (v.appointmentId) {
         await tx.appointment.updateMany({
           where: { id: v.appointmentId, status: ApptStatus.CHECKED_IN },
           data: { status: ApptStatus.BOOKED },
         });
       }
+      return { status: v.status, appointmentId: v.appointmentId };
     });
-    await this.audit.log(user, 'CANCEL', 'Visit', id, { status: v.status }, { status: VisitStatus.CANCELLED, appointmentId: v.appointmentId });
+    await this.audit.log(user, 'CANCEL', 'Visit', id, { status }, { status: VisitStatus.CANCELLED, appointmentId });
     return { ok: true };
   }
 
   // ---------- LT5 Lập hóa đơn, LT6 Thu tiền ----------
   @Get('invoices')
-  invoices(@Query('status') status = InvoiceStatus.PENDING, @Query('date') date?: string) {
+  invoices(@Query('status') status: string = InvoiceStatus.PENDING, @Query('date') date?: string) {
+    // "Đã thu hôm nay" tính theo ngày THU TIỀN (khớp báo cáo quản trị), không theo ngày khám.
+    const byDate = !date
+      ? {}
+      : status === InvoiceStatus.PAID
+        ? { paidAt: { gte: localDayStart(date), lt: localDayEndExclusive(date) } }
+        : { visit: { date: dateOnly(date) } };
     return this.prisma.invoice.findMany({
-      where: { status, ...(date ? { visit: { date: dateOnly(date) } } : {}) },
+      where: { status, ...byDate },
       include: invoiceInclude,
       orderBy: { createdAt: status === InvoiceStatus.PENDING ? 'asc' : 'desc' },
-      take: 200,
+      take: date ? 2000 : 200, // lọc theo ngày: phải đủ dòng để cộng tổng thu
     });
   }
 
@@ -279,17 +373,19 @@ export class ReceptionController {
 
   @Post('invoices/:id/purchase')
   purchase(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { itemIds: number[] }) {
-    return this.billing.setPurchase(user, id, (body.itemIds ?? []).map(Number));
+    const ids = reqArr(body?.itemIds, 'Danh sách thuốc không hợp lệ').map((x) => posInt(x, 'Mã dòng thuốc'));
+    return this.billing.setPurchase(user, id, ids);
   }
 
   @Post('invoices/:id/discount')
   discount(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { discount: number }) {
-    return this.billing.setDiscount(user, id, Number(body.discount));
+    return this.billing.setDiscount(user, id, nonNegInt(body?.discount, 'Giảm giá'));
   }
 
   @Post('invoices/:id/pay-cash')
-  pay(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    return this.billing.payCash(user, id);
+  pay(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body?: { expectedAmount?: number }) {
+    const expected = body?.expectedAmount == null ? undefined : nonNegInt(body.expectedAmount, 'Số tiền thu');
+    return this.billing.payCash(user, id, expected);
   }
 
   @Post('invoices/:id/cancel-lab')

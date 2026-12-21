@@ -53,8 +53,12 @@ async function refresh(): Promise<string | null> {
     const { data } = await axios.post('/api/auth/refresh', { refreshToken: s.refreshToken });
     session.set(data);
     return data.accessToken;
-  } catch {
-    session.set(null);
+  } catch (e) {
+    // Token vừa được thay ở nơi khác (đổi mật khẩu): dùng token mới, không xóa phiên vừa cấp.
+    const cur = session.get();
+    if (cur && cur.refreshToken !== s.refreshToken) return cur.accessToken;
+    // Chỉ đăng xuất khi máy chủ từ chối token; mất mạng hoặc máy chủ đang khởi động lại thì giữ phiên.
+    if ((e as AxiosError).response?.status === 401) session.set(null);
     return null;
   }
 }
@@ -87,6 +91,22 @@ export function errorMessage(e: unknown): string {
   if (err.response?.status === 403) return 'Bạn không có quyền thực hiện thao tác này';
   if (!err.response) return 'Không kết nối được máy chủ';
   return 'Đã có lỗi xảy ra';
+}
+
+/** Đọc message JSON khi request responseType: 'blob' trả lỗi HTTP. */
+export async function blobErrorMessage(e: unknown): Promise<string> {
+  const err = e as AxiosError<any>;
+  const data = err.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const parsed = JSON.parse(await data.text());
+      if (Array.isArray(parsed?.message)) return parsed.message.join('; ');
+      if (typeof parsed?.message === 'string') return parsed.message;
+    } catch {
+      /* fallback xuống errorMessage */
+    }
+  }
+  return errorMessage(e);
 }
 
 export const get = <T = any>(url: string, params?: any) => api.get<T>(url, { params }).then((r) => r.data);

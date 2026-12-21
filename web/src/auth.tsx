@@ -36,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const idleCountdownRef = useRef<number | null>(null);
   const warnTimerRef = useRef<number | undefined>(undefined);
   const tickTimerRef = useRef<number | undefined>(undefined);
+  const lastActiveRef = useRef(Date.now());
 
   useEffect(() => {
     idleCountdownRef.current = idleCountdown;
@@ -77,13 +78,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const staySignedIn = useCallback(() => {
     touch();
+    lastActiveRef.current = Date.now();
     idleCountdownRef.current = null;
     setIdleCountdown(null);
     scheduleIdleWarning();
   }, [scheduleIdleWarning]);
 
   useEffect(() => {
-    const sync = () => setUser(session.get()?.user ?? null);
+    const sync = () => {
+      const next = session.get()?.user ?? null;
+      setUser((prev) =>
+        prev &&
+        next &&
+        prev.accountId === next.accountId &&
+        prev.role === next.role &&
+        prev.name === next.name &&
+        prev.doctorType === next.doctorType &&
+        prev.staffId === next.staffId
+          ? prev
+          : next,
+      );
+    };
     window.addEventListener('clinic-session', sync);
     window.addEventListener('storage', sync);
     return () => {
@@ -93,17 +108,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Nhân viên cảnh báo ở phút 28 và tự đăng xuất sau 30 phút không thao tác.
+  // Phụ thuộc vào [accountId, role] để việc refresh JWT định kỳ KHÔNG reset bộ đếm hoặc đóng băng modal cảnh báo.
+  const accountId = user?.accountId;
+  const userRole = user?.role;
   useEffect(() => {
-    if (!user || user.role === 'PATIENT') {
+    if (!accountId || !userRole || userRole === 'PATIENT') {
       clearIdleTimers();
+      idleCountdownRef.current = null;
       setIdleCountdown(null);
       return;
     }
     touch();
     scheduleIdleWarning();
     let lastTouch = Date.now();
+    lastActiveRef.current = Date.now();
     const reset = () => {
       if (idleCountdownRef.current !== null) return;
+      // Máy ngủ thì setTimeout cũng dừng: khi mở lại, cú di chuột đầu tiên không được tính là "còn thao tác".
+      if (Date.now() - lastActiveRef.current > STAFF_IDLE_MS) {
+        logout();
+        return;
+      }
+      lastActiveRef.current = Date.now();
       scheduleIdleWarning();
       if (Date.now() - lastTouch > 10_000) {
         lastTouch = Date.now();
@@ -114,9 +140,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
     return () => {
       clearIdleTimers();
+      idleCountdownRef.current = null;
+      setIdleCountdown(null);
       events.forEach((e) => window.removeEventListener(e, reset));
     };
-  }, [user, clearIdleTimers, scheduleIdleWarning]);
+  }, [accountId, userRole, clearIdleTimers, scheduleIdleWarning, logout]);
 
   const login = async (email: string, password: string) => {
     const s = await post<Session>('/auth/login', { email, password });

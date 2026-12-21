@@ -1,7 +1,14 @@
 // Chụp dữ liệu hiện tại làm bản chuẩn cho demo. Dùng: npm run demo:snapshot  (cần build server trước)
-// Mỗi ngày mới (tới DEMO_ROLL_UNTIL trong .env), máy chủ tự khôi phục bản này và dời ngày lên hôm nay.
-require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 const { PrismaClient } = require('@prisma/client');
+const { loadEnvFile } = require('./load-env.cjs');
+
+loadEnvFile();
+if (!fs.existsSync(path.resolve(__dirname, '../dist/common/demo-dates.js'))) {
+  console.error('Chưa build server. Chạy "npm run build" trong thư mục server trước.');
+  process.exit(1);
+}
 const { takeSnapshot } = require('../dist/common/demo-dates');
 const prisma = new PrismaClient();
 takeSnapshot(prisma)

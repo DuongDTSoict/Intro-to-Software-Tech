@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Button, Card, Col, Empty, List, Row, Space, Statistic, Steps, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Empty, List, Row, Space, Statistic, Steps, Tag, Typography } from 'antd';
 import { CalendarOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { get } from '../../api';
+import { errorMessage, get } from '../../api';
 import { useAuth } from '../../auth';
 import { useInterval } from '../../format';
 import { LAB_STATUS, StatusTag, VISIT_STATUS } from '../../labels';
@@ -30,9 +30,14 @@ const HINT: Record<string, string> = {
 
 /** BN5 Theo dõi trạng thái: số phòng, số thứ tự, số người chờ trước. */
 export default function PatientHome() {
+  const { message } = App.useApp();
   const { user } = useAuth();
   const [data, setData] = useState<{ appointments: any[]; visits: any[] }>();
-  const load = useCallback(() => get('/me/status').then(setData), []);
+  const load = useCallback(() => {
+    get('/me/status')
+      .then(setData)
+      .catch((e) => { message.error(errorMessage(e)); setData({ appointments: [], visits: [] }); });
+  }, [message]);
   useEffect(() => {
     load();
   }, [load]);
@@ -73,10 +78,10 @@ export default function PatientHome() {
               )}
             </Col>
             <Col xs={12} md={6}>
-              <Statistic title="Bác sĩ" value={v.doctor.fullName} valueStyle={{ fontSize: 16 }} />
+              <Statistic title="Bác sĩ" value={v.doctor.fullName} styles={{ content: { fontSize: 16 } }} />
             </Col>
           </Row>
-          <Alert style={{ margin: '16px 0' }} type={v.status === 'COMPLETED' ? 'success' : 'info'} showIcon message={HINT[v.status]} />
+          <Alert style={{ margin: '16px 0' }} type={v.status === 'COMPLETED' ? 'success' : 'info'} showIcon title={HINT[v.status]} />
           {v.labOrders.length > 0 && v.status !== 'COMPLETED' && (
             <List
               size="small"

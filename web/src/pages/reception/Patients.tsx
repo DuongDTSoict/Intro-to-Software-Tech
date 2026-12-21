@@ -17,10 +17,10 @@ export default function ReceptionPatients() {
   const reqRef = useRef(0);
   const load = useCallback((query = q) => {
     const req = ++reqRef.current;
-    get('/reception/patients', { q: query }).then((data) => {
-      if (req === reqRef.current) setRows(data);
-    });
-  }, [q]);
+    get('/reception/patients', { q: query })
+      .then((data) => { if (req === reqRef.current) setRows(data); })
+      .catch((e) => { if (req === reqRef.current) { message.error(errorMessage(e)); setRows([]); } });
+  }, [q, message]);
   useEffect(() => {
     load('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -32,7 +32,12 @@ export default function ReceptionPatients() {
     form.setFieldsValue(toFormValues(p));
   };
   const save = async () => {
-    const v = fromFormValues(await form.validateFields());
+    let v: any;
+    try {
+      v = fromFormValues(await form.validateFields());
+    } catch {
+      return;
+    }
     setSaving(true);
     try {
       const p = editing.id ? await put(`/reception/patients/${editing.id}`, v) : await post('/reception/patients', v);

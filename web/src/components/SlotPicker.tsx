@@ -14,7 +14,7 @@ export interface Choice {
 export default function SlotPicker({ value, onChange, fixedDoctorId, reloadKey }: { value: Choice; onChange: (v: Choice) => void; fixedDoctorId?: number; reloadKey?: number }) {
   const [specialties, setSpecialties] = useState<any[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]);
-  const [days, setDays] = useState<string[]>([]);
+  const [days, setDays] = useState<string[] | null>(null);
   const [slots, setSlots] = useState<{ slot: string; available: boolean }[] | null>(null);
   const doctorId = fixedDoctorId ?? value.doctorId;
   const valueRef = useRef(value);
@@ -41,8 +41,12 @@ export default function SlotPicker({ value, onChange, fixedDoctorId, reloadKey }
   }, [value.specialtyId, fixedDoctorId]);
 
   useEffect(() => {
-    if (!doctorId) return setDays([]);
+    if (!doctorId) {
+      setDays(null);
+      return;
+    }
     let alive = true;
+    setDays(null);
     get<string[]>(`/catalog/doctors/${doctorId}/days`)
       .then((d) => {
         if (!alive) return;
@@ -77,7 +81,7 @@ export default function SlotPicker({ value, onChange, fixedDoctorId, reloadKey }
   );
 
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size="middle">
+    <Space orientation="vertical" style={{ width: '100%' }} size="middle">
       {!fixedDoctorId && (
         <Space wrap style={{ width: '100%' }}>
           <Select
@@ -98,7 +102,9 @@ export default function SlotPicker({ value, onChange, fixedDoctorId, reloadKey }
         </Space>
       )}
       {doctorId &&
-        (days.length ? (
+        (days === null ? (
+          <Spin />
+        ) : days.length ? (
           <Segmented
             value={value.date}
             onChange={(date) => onChange({ ...value, doctorId, date: date as string, slot: undefined })}
