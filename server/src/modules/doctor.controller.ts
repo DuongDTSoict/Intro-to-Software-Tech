@@ -31,6 +31,25 @@ export function ingredientTokens(raw?: string | null): string[] {
     .filter((s) => s.length >= 2);
 }
 
+/**
+ * Nhóm thuốc dị ứng chéo: hồ sơ thường ghi tên nhóm ("Penicillin") chứ không ghi từng hoạt chất, so chuỗi sẽ bỏ sót Amoxicillin.
+ * Danh sách rút gọn; `allergy` khớp nội dung dị ứng, `drug` khớp hoạt chất.
+ */
+const ALLERGY_GROUPS = [
+  { name: 'Penicillin', allergy: /penicill?in|[a-z]+cill?in\b|beta-?lactam/, drug: /cill?in\b/ },
+  { name: 'Aspirin/NSAID', allergy: /aspirin|acetylsalicylic|nsaid|ibuprofen|diclofenac|naproxen|ketoprofen|meloxicam/, drug: /aspirin|acetylsalicylic|ibuprofen|diclofenac|naproxen|ketoprofen|meloxicam|piroxicam|ketorolac/ },
+  { name: 'Sulfamid', allergy: /sulfamid|sulfonamid|sulfa\b|sulfamethoxazol/, drug: /sulfamethoxazol|sulfadiazin|sulfasalazin/ },
+];
+
+export function allergyGroup(allergies?: string | null, activeIngredient?: string | null): string | null {
+  const a = (allergies ?? '').toLowerCase();
+  const d = (activeIngredient ?? '').toLowerCase();
+  return ALLERGY_GROUPS.find((g) => g.allergy.test(a) && g.drug.test(d))?.name ?? null;
+}
+
+/** Lượt đã chốt đơn: thuốc coi như bệnh nhân đang dùng, kể cả khi chưa thu tiền/chưa phát (có thể mua ngoài). */
+const PRESCRIBED_STATUSES: string[] = [VisitStatus.AWAITING_PAYMENT, VisitStatus.AWAITING_DISPENSE, VisitStatus.COMPLETED];
+
 function validLabMagicBytes(ext: string, buf: Buffer): boolean {
   if (ext === '.pdf') return buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-';
   if (ext === '.png') return buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -132,9 +151,10 @@ export class DoctorController {
         appointment: true,
       },
     });
-    const history = (await historyQuery(this.prisma, visit.patientId)).filter((h) => h.id !== id && h.status === VisitStatus.COMPLETED);
+    const past = (await historyQuery(this.prisma, visit.patientId)).filter((h) => h.id !== id);
+    const history = past.filter((h) => h.status === VisitStatus.COMPLETED);
     const now = Date.now();
-    const currentMeds = history.flatMap((h) =>
+    const currentMeds = past.filter((h) => PRESCRIBED_STATUSES.includes(h.status)).flatMap((h) =>
       (h.prescription?.items ?? [])
         .filter((it) => h.prescription!.createdAt.getTime() + it.days * 86400_000 > now)
         .map((it) => ({ name: it.medicine.name, activeIngredient: it.medicine.activeIngredient, until: new Date(h.prescription!.createdAt.getTime() + it.days * 86400_000) })),
@@ -251,7 +271,7 @@ export class DoctorController {
     const now = Date.now();
     const activePriorTokens = new Map<string, string>();
     for (const h of history) {
-      if (h.id === id || h.status !== VisitStatus.COMPLETED) continue;
+      if (h.id === id || !PRESCRIBED_STATUSES.includes(h.status)) continue;
       for (const it of h.prescription?.items ?? []) {
         if (h.prescription!.createdAt.getTime() + it.days * 86400_000 > now) {
           for (const tok of ingredientTokens(it.medicine.activeIngredient)) {
@@ -298,7 +318,9 @@ export class DoctorController {
         (allergyTokens.some((at) => medTokens.some((mt) => mt.includes(at) || at.includes(mt)) || medNameLower.includes(at)) ||
           medTokens.some((mt) => allergyRaw.includes(mt)) ||
           allergyRaw.includes(medNameLower));
+      const group = allergyGroup(v.patient.allergies, med.activeIngredient);
       if (hitAllergy) msgs.push(`bệnh nhân dị ứng ${med.activeIngredient}`);
+      else if (group) msgs.push(`bệnh nhân dị ứng ${v.patient.allergies}, ${med.activeIngredient} cùng nhóm ${group}`);
 
       if (msgs.length) warnings.push({ index, message: `Dòng ${index + 1}: ${msgs.join('; ')}` });
 

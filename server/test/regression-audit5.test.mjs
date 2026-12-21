@@ -248,3 +248,55 @@ describe('Hạ tầng', () => {
     assert.equal(seen, 4);
   });
 });
+
+describe('Rà soát 21/12: cảnh báo thuốc và tiếp nhận', () => {
+  const med = (name) => ({ id: 1, name, activeIngredient: name, active: true, reserved: 0, price: 1000, unit: 'viên', dosesPerUnit: 1, lots: [{ quantity: 99 }] });
+  const warningsOf = async (drug, allergies, visits = []) => {
+    const prisma = {
+      visit: { findUnique: async () => ({ id: 1, doctorId: 5, patientId: 2, status: 'IN_EXAM', record: { icd10: 'J00' }, patient: { allergies } }), findMany: async () => visits },
+      medicine: { findMany: async () => [med(drug)] },
+      $transaction: async () => ({ id: 9 }),
+    };
+    try {
+      return (await new DoctorController(prisma, {}, {}, {}, silent).prescribe({ staffId: 5 }, 1, { items: [{ medicineId: 1, dosePerTime: 1, timesPerDay: 1, days: 1 }] })).warnings;
+    } catch (e) {
+      return e.getResponse().warnings;
+    }
+  };
+
+  it('dị ứng theo nhóm: Penicillin chặn Amoxicillin, Aspirin chặn Ibuprofen; thuốc ngoài nhóm không bị báo nhầm', async () => {
+    assert.match((await warningsOf('Amoxicillin', 'Penicillin'))[0].message, /cùng nhóm Penicillin/);
+    assert.equal((await warningsOf('Amoxicillin', 'thuốc penicilin')).length, 1);
+    assert.match((await warningsOf('Ibuprofen', 'Aspirin'))[0].message, /cùng nhóm/);
+    assert.equal((await warningsOf('Paracetamol', 'Penicillin, Aspirin')).length, 0);
+    assert.equal((await warningsOf('Azithromycin', 'Penicillin')).length, 0);
+    assert.equal((await warningsOf('Amoxicillin', 'Hải sản')).length, 0);
+    assert.equal((await warningsOf('Amoxicillin', null)).length, 0);
+  });
+
+  it('thuốc vừa kê ở lượt chờ thu tiền hoặc chờ phát vẫn tính là đang dùng', async () => {
+    const past = (s, days = 7) => [{ id: 3, status: s, prescription: { createdAt: new Date(Date.now() - 86400_000), items: [{ days, medicine: { name: 'Hapacol', activeIngredient: 'Paracetamol' } }] } }];
+    for (const s of ['AWAITING_PAYMENT', 'AWAITING_DISPENSE', 'COMPLETED']) assert.equal((await warningsOf('Paracetamol', null, past(s))).length, 1, s);
+    assert.equal((await warningsOf('Paracetamol', null, past('IN_EXAM'))).length, 0);
+    assert.equal((await warningsOf('Paracetamol', null, past('COMPLETED', 1))).length, 0);
+  });
+
+  it('khách vãng lai đã có lịch hẹn hôm nay với chính bác sĩ đó: báo tiếp nhận từ lịch hẹn', async () => {
+    const run = (booked) => {
+      const tx = {
+        $queryRawUnsafe: async () => [], $executeRawUnsafe: async () => 0, $queryRaw: async () => [], $executeRaw: async () => 0,
+        visit: { findFirst: async () => null, create: async () => ({ id: 1, queueNo: 1, priority: 3, patient: { code: 'BN1', fullName: 'A' }, room: { code: 'P1' } }) },
+        appointment: { findFirst: async (a) => { assert.equal(a.where.doctorId, 5); assert.equal(a.where.status, 'BOOKED'); return booked; } },
+      };
+      const prisma = {
+        staff: { findUnique: async () => ({ active: true, doctorType: 'EXAM', account: { status: 'ACTIVE' } }) },
+        room: { findUnique: async () => ({ type: 'EXAM', status: 'ACTIVE' }) },
+        patient: { findUnique: async () => ({ id: 2 }) },
+        $transaction: async (f) => f(tx),
+      };
+      return new ReceptionController(prisma, {}, { nextQueueNo: async () => 1 }, {}, silent).walkIn(user, { patientId: 2, doctorId: 5, roomId: 1 });
+    };
+    await assert.rejects(() => run({ slot: '15:00' }), (e) => status(400)(e) && /15:00/.test(e.message));
+    assert.equal((await run(null)).id, 1);
+  });
+});

@@ -273,6 +273,9 @@ export class ReceptionController {
         },
       });
       if (open) throw new BadRequestException('Bệnh nhân đang có lượt khám chưa hoàn tất hôm nay');
+      // Tạo lượt vãng lai sẽ bỏ treo lịch hẹn (thành "không đến") và mất mức ưu tiên của khách đặt trước.
+      const booked = await tx.appointment.findFirst({ where: { patientId, doctorId, date: dateOnly(todayStr()), status: ApptStatus.BOOKED }, orderBy: { slot: 'asc' } });
+      if (booked) throw new BadRequestException(`Bệnh nhân có lịch hẹn lúc ${booked.slot} hôm nay với bác sĩ này, hãy tiếp nhận từ danh sách lịch hẹn`);
       return tx.visit.create({
         data: {
           date: dateOnly(todayStr()),
