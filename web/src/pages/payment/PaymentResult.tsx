@@ -22,6 +22,7 @@ export default function PaymentResult() {
   const valid = p.valid === '1';
   const success = valid && p.code === '00';
   const paid = p.paid === '1';
+  const refund = success && p.refund === '1'; // tiền đã trừ nhưng hóa đơn đã thu cách khác hoặc đổi số tiền
   const invoice = p.invoice ? `HD${p.invoice.padStart(6, '0')}` : '';
   const handleClose = () => {
     window.close();
@@ -31,8 +32,8 @@ export default function PaymentResult() {
     <div style={{ minHeight: '100vh', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <Card style={{ width: '100%', maxWidth: 520 }}>
         <Result
-          status={!valid ? 'warning' : success ? 'success' : 'error'}
-          title={!valid ? 'Không xác thực được kết quả' : success ? 'Thanh toán thành công' : 'Thanh toán không thành công'}
+          status={!valid || refund ? 'warning' : success ? 'success' : 'error'}
+          title={!valid ? 'Không xác thực được kết quả' : refund ? 'Đã trừ tiền, chờ phòng khám hoàn lại' : success ? 'Thanh toán thành công' : 'Thanh toán không thành công'}
           subTitle={
             !valid
               ? 'Chữ ký dữ liệu trả về không hợp lệ. Vui lòng liên hệ quầy thu ngân.'
@@ -54,7 +55,7 @@ export default function PaymentResult() {
         )}
         {success && (
           <Typography.Paragraph type="secondary" style={{ textAlign: 'center', marginBottom: 0 }}>
-            {paid ? 'Phòng khám đã ghi nhận thanh toán.' : 'Phòng khám đang chờ xác nhận từ VNPAY, hóa đơn sẽ tự cập nhật trong giây lát.'} Mã giao dịch: {p.ref}
+            {refund ? 'Giao dịch không khớp hóa đơn (hóa đơn đã thu cách khác hoặc đã đổi số tiền). Vui lòng báo quầy thu ngân để được hoàn tiền.' : paid ? 'Phòng khám đã ghi nhận thanh toán.' : 'Phòng khám đang chờ xác nhận từ VNPAY, hóa đơn sẽ tự cập nhật trong giây lát.'} Mã giao dịch: {p.ref}
           </Typography.Paragraph>
         )}
       </Card>

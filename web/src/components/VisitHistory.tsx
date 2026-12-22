@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Collapse, Descriptions, Empty, List, Space, Table, Tag, Typography } from 'antd';
 import { FileTextOutlined, PaperClipOutlined, PrinterOutlined } from '@ant-design/icons';
-import { fmtDate, fmtDateTime, money, rxUsageText } from '../format';
+import { fmtDate, fmtDateTime, money, rxUsageText, viNum } from '../format';
 import { INVOICE_STATUS, INVOICE_TYPE, RX_STATUS, StatusTag } from '../labels';
 import { blobErrorMessage, openProtectedFile } from '../api';
 import { App } from 'antd';
@@ -24,9 +24,9 @@ export function RecordView({ record, compact }: { record: any; compact?: boolean
     <>
       <Descriptions size="small" column={compact ? 2 : { xs: 1, sm: 2, md: 4 }} bordered layout={compact ? 'vertical' : 'horizontal'}>
         <Descriptions.Item label="Mạch">{record.pulse ?? '—'} l/p</Descriptions.Item>
-        <Descriptions.Item label="Nhiệt độ">{record.temperature ?? '—'} °C</Descriptions.Item>
+        <Descriptions.Item label="Nhiệt độ">{viNum(record.temperature)} °C</Descriptions.Item>
         <Descriptions.Item label="Huyết áp">{record.bloodPressure ?? '—'}</Descriptions.Item>
-        <Descriptions.Item label="Cân nặng">{record.weight ?? '—'} kg</Descriptions.Item>
+        <Descriptions.Item label="Cân nặng">{viNum(record.weight)} kg</Descriptions.Item>
         <Descriptions.Item label="Triệu chứng" span={compact ? 2 : 4}>{record.symptoms || '—'}</Descriptions.Item>
         <Descriptions.Item label="Chẩn đoán" span={compact ? 2 : 4}>
           {record.icd10 && <Tag>{record.icd10}</Tag>} {record.diagnosis || '—'}

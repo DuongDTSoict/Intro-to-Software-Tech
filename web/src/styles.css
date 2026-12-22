@@ -245,3 +245,6 @@ body,
   padding: 4px 6px;
   text-align: left;
 }
+
+/* Bảng kê đơn: mỗi ô có dòng chú thích dài ngắn khác nhau, canh trên để các ô nhập thẳng hàng. */
+.rx-edit .ant-table-tbody > tr > td { vertical-align: top; }

@@ -108,7 +108,7 @@ export default function Staff() {
         <Form form={form} layout="vertical">
           <Form.Item name="fullName" label="Họ tên" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="email" label="Email đăng nhập" rules={[{ required: true, type: 'email' }]}><Input disabled={!!editing?.id} /></Form.Item>
-          <Form.Item name="phone" label="Số điện thoại"><Input /></Form.Item>
+          <Form.Item name="phone" label="Số điện thoại" rules={[{ pattern: /^0\d{9,10}$/, message: 'Số điện thoại không hợp lệ' }]}><Input /></Form.Item>
           <Form.Item name="role" label="Vai trò" rules={[{ required: true }]}>
             <Select options={['RECEPTIONIST', 'DOCTOR', 'PHARMACIST', 'ADMIN'].map((r) => ({ value: r, label: ROLE[r] }))} />
           </Form.Item>

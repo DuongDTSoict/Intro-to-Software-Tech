@@ -18,6 +18,7 @@ export function parseYmd(s: string): [number, number, number] {
   if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) {
     throw new BadRequestException('Ngày không tồn tại trên lịch');
   }
+  if (y < 1900 || y > 2200) throw new BadRequestException('Năm không hợp lệ');
   return [y, mo, d];
 }
 
@@ -142,6 +143,32 @@ export function rxQuantity(dosePerTime: number, timesPerDay: number, days: numbe
   const total = dosePerTime * timesPerDay * days;
   const per = dosesPerUnit && dosesPerUnit > 0 ? dosesPerUnit : 1;
   return Math.max(1, Math.ceil(total / per - 1e-9));
+}
+
+/** Câu liều tự sinh ở đầu ô cách dùng: "Ngày 2 lần, mỗi lần 1 viên". Giống usageNote ở giao diện (web/src/format.ts). */
+const AUTO_DOSE = /^ngày\s+\d+\s+lần\s*,\s*mỗi lần\s+\d+(?:[.,]\d+)?\s*(?:viên|gói|chai|tuýp|ống|lọ|hộp|nhát xịt|nhát|ml|giọt)(?=$|[\s,.;:(–-])[\s,.;:–-]*/i;
+
+/**
+ * Cách dùng lưu theo dòng thuốc: chỉ giữ ghi chú của bác sĩ, còn liều luôn lấy từ số lần và liều mỗi lần.
+ * Giữ nguyên câu tự sinh gửi ngược lên thì sửa liều xong, đơn in vẫn ghi liều cũ.
+ */
+export function rxUsage(raw: string | null, dose: number, times: number, unit: string): string {
+  const note = (raw ?? '').trim().replace(AUTO_DOSE, '').replace(/^\(([^()]*)\)$/, '$1').trim();
+  return note || `Ngày ${times} lần, mỗi lần ${String(dose).replace('.', ',')} ${unit}`;
+}
+
+/** Số điện thoại Việt Nam: bắt đầu bằng 0, 10–11 chữ số. Rỗng trả null. */
+export function optPhone(value: unknown): string | null {
+  const s = optStr(value, 20);
+  if (s && !/^0\d{9,10}$/.test(s)) throw new BadRequestException('Số điện thoại không hợp lệ');
+  return s;
+}
+
+/** Ngày sinh: phải có thật và không ở tương lai. */
+export function birthDate(value: unknown): Date {
+  const d = dateOnly(value as string);
+  if (d > dateOnly(todayStr())) throw new BadRequestException('Ngày sinh không được ở tương lai');
+  return d;
 }
 
 /** Escape ký tự đặc biệt khi nhúng chuỗi người dùng vào HTML email. */

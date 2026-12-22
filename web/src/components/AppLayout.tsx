@@ -115,8 +115,8 @@ export default function AppLayout() {
 
   const fmtCountdown = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 
-  // Mục đang chọn: đường dẫn dài nhất khớp với trang hiện tại.
-  const selected = [...items].sort((a, b) => b.to.length - a.to.length).find((i) => pathname === i.to || pathname.startsWith(i.to + '/'))?.to;
+  // Mục đang chọn: đúng trang hiện tại; màn hình khám thuộc mục "Danh sách chờ". Trang không có trong menu (Hồ sơ) thì không tô mục nào.
+  const selected = items.find((i) => i.to === (pathname.startsWith('/bac-si/kham/') ? '/bac-si/hang-doi' : pathname))?.to;
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -215,7 +215,6 @@ export default function AppLayout() {
         okText="Tiếp tục làm việc"
         cancelText="Đăng xuất ngay"
         closable={false}
-        maskClosable={false}
         onOk={staySignedIn}
         onCancel={() => { logout(); nav('/dang-nhap'); }}
       >

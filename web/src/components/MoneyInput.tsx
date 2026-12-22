@@ -26,3 +26,8 @@ export default function MoneyInput(props: InputNumberProps<number>) {
     />
   );
 }
+
+/** Ô nhập số lượng nguyên: hiện và hiểu dấu chấm hàng nghìn. InputNumber trần đọc "1.000" thành 1. */
+export function CountInput(props: InputNumberProps<number>) {
+  return <MoneyInput suffix={undefined} {...props} />;
+}

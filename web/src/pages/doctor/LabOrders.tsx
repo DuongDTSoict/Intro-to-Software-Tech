@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Form, Input, InputNumber, Modal, Segmented, Select, Space, Table, Tag, Typography, Upload } from 'antd';
 import { CheckOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
-import { ageText, fmtDateTime, genderText, useInterval } from '../../format';
+import { fmtDateTime, patientLine, useInterval } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
 import { FLAG_TEXT, type LabTemplate, findTemplate, flagOf, normalOf, refOf, refText, suggestConclusion, toText } from './labTemplates';
@@ -111,7 +111,7 @@ export default function LabOrders() {
           { title: 'Phiếu', render: (_, o) => `CĐ${String(o.id).padStart(6, '0')}`, width: 100 },
           { title: 'Dịch vụ', render: (_, o) => <b>{o.service.name}</b> },
           { title: 'Phòng', render: (_, o) => o.room?.code, width: 70 },
-          { title: 'Bệnh nhân', render: (_, o) => <>{o.visit.patient.fullName}<div className="muted">{o.visit.patient.code} · {genderText(o.visit.patient.gender)} {ageText(o.visit.patient.dob)}</div></> },
+          { title: 'Bệnh nhân', render: (_, o) => <>{o.visit.patient.fullName}<div className="muted">{patientLine(o.visit.patient)}</div></> },
           { title: 'BS chỉ định', render: (_, o) => o.visit.doctor.fullName },
           { title: tab === 'PAID' ? 'Chỉ định lúc' : 'Trả lúc', render: (_, o) => fmtDateTime(tab === 'PAID' ? o.createdAt : o.resultAt) },
           tab === 'PAID'

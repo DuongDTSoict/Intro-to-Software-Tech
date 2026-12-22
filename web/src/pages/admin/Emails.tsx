@@ -63,6 +63,7 @@ export default function Emails() {
         loading={!rows}
         dataSource={rows ?? []}
         pagination={{ pageSize: 20 }}
+        scroll={{ x: 860 }}
         onRow={(r) => ({ onClick: () => setView(r), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'Thời gian', dataIndex: 'createdAt', width: 150, render: (v: string) => fmtDateTime(v) },

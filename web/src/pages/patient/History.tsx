@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Segmented, Spin } from 'antd';
-import { get } from '../../api';
+import { App, Segmented, Spin } from 'antd';
+import { errorMessage, get } from '../../api';
 import VisitHistory from '../../components/VisitHistory';
 import { PageHeader } from '../../components/AppLayout';
 
 /** BN6 Xem lịch sử khám: chẩn đoán, đơn thuốc, kết quả cận lâm sàng, hóa đơn; tải đơn thuốc PDF. */
 export default function MyHistory() {
+  const { message } = App.useApp();
   const [profiles, setProfiles] = useState<any[]>([]);
   const [pid, setPid] = useState<number>();
   const [visits, setVisits] = useState<any[] | null>(null);
@@ -22,20 +23,26 @@ export default function MyHistory() {
           setPid(p[0].id);
         }
       })
-      .catch(() => {
-        if (alive) setVisits([]);
+      .catch((e) => {
+        if (!alive) return;
+        message.error(errorMessage(e));
+        setVisits([]);
       });
     return () => { alive = false; };
-  }, []);
+  }, [message]);
   useEffect(() => {
     if (!pid) return;
     let alive = true;
     setVisits(null);
     get(`/me/profiles/${pid}/history`)
       .then((data) => { if (alive) setVisits(data); })
-      .catch(() => { if (alive) setVisits([]); });
+      .catch((e) => {
+        if (!alive) return;
+        message.error(errorMessage(e));
+        setVisits([]);
+      });
     return () => { alive = false; };
-  }, [pid]);
+  }, [pid, message]);
 
   return (
     <>

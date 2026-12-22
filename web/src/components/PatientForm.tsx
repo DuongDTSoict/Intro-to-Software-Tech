@@ -1,5 +1,6 @@
-import { Col, DatePicker, Form, FormInstance, Input, Row, Select } from 'antd';
+import { Col, Form, FormInstance, Input, Row, Select } from 'antd';
 import dayjs from 'dayjs';
+import DateInput from './DateInput';
 
 /** Chuyển hồ sơ từ API sang giá trị form và ngược lại. */
 export const toFormValues = (p: any) => (p ? { ...p, dob: p.dob ? dayjs(p.dob.slice(0, 10)) : null } : {});
@@ -23,7 +24,7 @@ export default function PatientForm({ form, withRelation, initial }: { form: For
         )}
         <Col xs={12} md={8}>
           <Form.Item name="dob" label="Ngày sinh">
-            <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={(d) => d.isAfter(dayjs())} />
+            <DateInput disabledDate={(d) => d.isAfter(dayjs())} />
           </Form.Item>
         </Col>
         <Col xs={12} md={8}>

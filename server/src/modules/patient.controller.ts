@@ -3,7 +3,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { ApptStatus, Role, VisitStatus } from '../common/constants';
-import { dateOnly, optStr, posInt, reqStr, todayStr } from '../common/util';
+import { birthDate, dateOnly, optPhone, optStr, posInt, reqStr, todayStr } from '../common/util';
 import { AppointmentService } from './appointment.service';
 import { QueueService } from './queue.service';
 import { createPatientWithCode } from './auth.controller';
@@ -19,19 +19,22 @@ export function patientData(body: Record<string, any>) {
       data[k] = reqStr(body.fullName, 'Họ tên không được để trống', 200);
     } else if (k === 'dob') {
       if (body.dob === null || body.dob === '') data[k] = null;
-      else data[k] = dateOnly(body.dob);
+      else data[k] = birthDate(body.dob);
     } else if (k === 'nationalId') {
       if (body.nationalId === null || body.nationalId === '') data[k] = null;
       else {
         const nid = reqStr(body.nationalId, 'Số định danh không hợp lệ', 32);
         // Khi DATA_KEY sai, API trả về chuỗi báo lỗi thay cho CCCD: không được ghi đè chuỗi đó lên bản mã gốc.
         if (nid === UNREADABLE || nid.startsWith('enc:')) continue;
+        if (!/^\d{12}$/.test(nid)) throw new BadRequestException('Số định danh (CCCD) gồm 12 chữ số');
         data[k] = encryptText(nid);
       }
     } else if (k === 'gender') {
       if (body.gender === null || body.gender === '') data[k] = null;
       else if (['NAM', 'NU', 'KHAC'].includes(body.gender)) data[k] = body.gender;
       else throw new BadRequestException('Giới tính không hợp lệ');
+    } else if (k === 'phone') {
+      data[k] = optPhone(body.phone);
     } else {
       data[k] = optStr(body[k], k === 'medicalHistory' ? 2000 : k === 'allergies' ? 1000 : 500);
     }
@@ -95,7 +98,7 @@ export class PatientController {
   async addRelative(@CurrentUser() user: AuthUser, @Body() body: any) {
     const fullName = reqStr(body?.fullName, 'Nhập họ tên', 200);
     const relation = reqStr(body?.relation, 'Nhập quan hệ (ví dụ: Con, Mẹ)', 100);
-    return createPatientWithCode(this.prisma, (code) =>
+    const p = await createPatientWithCode(this.prisma, (code) =>
       this.prisma.patient.create({
         data: {
           ...patientData(body),
@@ -106,6 +109,8 @@ export class PatientController {
         },
       }),
     );
+    await this.audit.log(user, 'CREATE', 'Patient', p.id, undefined, p);
+    return p;
   }
 
   @Put('profiles/:id')

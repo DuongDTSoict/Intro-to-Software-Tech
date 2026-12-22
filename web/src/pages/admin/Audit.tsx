@@ -10,7 +10,7 @@ const FIELD: Record<string, string> = {
   patient: 'Bệnh nhân', email: 'Email', role: 'Vai trò', browser: 'Trình duyệt', status: 'Trạng thái', service: 'Dịch vụ',
   conclusion: 'Kết luận', reason: 'Lý do', amount: 'Số tiền', total: 'Tổng tiền', discount: 'Giảm giá', room: 'Phòng', roomId: 'Phòng (mã)',
   queueNo: 'Số thứ tự', priority: 'Ưu tiên', invoice: 'Hóa đơn', quantity: 'Số lượng', staff: 'Nhân viên', active: 'Đang hoạt động',
-  txnRef: 'Mã giao dịch', file: 'Tệp', date: 'Ngày', slot: 'Giờ', minStock: 'Tồn tối thiểu', price: 'Giá',
+  visit: 'Lượt khám', items: 'Thuốc', txnRef: 'Mã giao dịch', file: 'Tệp', date: 'Ngày', slot: 'Giờ', minStock: 'Tồn tối thiểu', price: 'Giá',
 };
 
 const parse = (s?: string | null): Record<string, unknown> | null => {
@@ -24,7 +24,8 @@ const parse = (s?: string | null): Record<string, unknown> | null => {
 };
 /** Các trường là số tiền: hiện 90.000 đ thay vì 90000. */
 const MONEY_KEYS = new Set(['price', 'importPrice', 'amount', 'total', 'discount', 'revenue']);
-const show = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : v === true ? 'Có' : v === false ? 'Không' : String(v));
+const show = (v: unknown): string =>
+  v === undefined || v === null || v === '' ? '—' : Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string') ? v.join('\n') : typeof v === 'object' ? JSON.stringify(v) : v === true ? 'Có' : v === false ? 'Không' : String(v);
 
 /** Chi tiết một dòng nhật ký: bảng trường | trước | sau, đọc được thay vì JSON thô. */
 function Detail({ oldValue, newValue }: { oldValue?: string | null; newValue?: string | null }) {
@@ -41,7 +42,7 @@ function Detail({ oldValue, newValue }: { oldValue?: string | null; newValue?: s
       columns={[
         { title: 'Thông tin', dataIndex: 'k', width: 160, render: (k: string) => FIELD[k] ?? k },
         ...(a ? [{ title: both ? 'Trước' : 'Giá trị', dataIndex: 'before', render: show }] : []),
-        ...(b ? [{ title: both ? 'Sau' : 'Giá trị', dataIndex: 'after', render: (v: unknown) => <Typography.Text style={{ wordBreak: 'break-word' }}>{show(v)}</Typography.Text> }] : []),
+        ...(b ? [{ title: both ? 'Sau' : 'Giá trị', dataIndex: 'after', render: (v: unknown) => <Typography.Text style={{ wordBreak: 'break-word', whiteSpace: 'pre-line' }}>{show(v)}</Typography.Text> }] : []),
       ]}
     />
   );
@@ -57,6 +58,7 @@ const ACTION: Record<string, [string, string]> = {
   REFUND: ['Hoàn tiền', 'red'],
   DISPENSE: ['Phát thuốc', 'cyan'],
   PRESCRIBE: ['Kê đơn', 'purple'],
+  ORDER_LAB: ['Chỉ định CLS', 'purple'],
   LAB_RESULT: ['Trả kết quả', 'purple'],
   CHECK_IN: ['Tiếp nhận', 'geekblue'],
   FINISH: ['Kết thúc khám', 'geekblue'],

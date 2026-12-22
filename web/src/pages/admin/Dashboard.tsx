@@ -5,6 +5,7 @@ import dayjs, { Dayjs } from 'dayjs';
 import { blobErrorMessage, errorMessage, get, api } from '../../api';
 import { fmtDate, money } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
+import { DATE_FORMATS } from '../../components/DateInput';
 import ColumnChart from '../../components/ColumnChart';
 
 const KIND: Record<string, string> = { EXAM: 'Khám', LAB: 'Cận lâm sàng', MEDICINE: 'Thuốc' };
@@ -68,7 +69,7 @@ export default function Dashboard() {
         title="Báo cáo thống kê"
         extra={
           <>
-            <DatePicker.RangePicker value={range} onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])} format="DD/MM/YYYY" allowClear={false} disabledDate={(d) => d.isAfter(dayjs())} />
+            <DatePicker.RangePicker value={range} onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])} format={DATE_FORMATS} allowClear={false} disabledDate={(d) => d.isAfter(dayjs())} />
             <Button icon={<DownloadOutlined />} onClick={exportAll} loading={exporting}>Xuất Excel</Button>
           </>
         }

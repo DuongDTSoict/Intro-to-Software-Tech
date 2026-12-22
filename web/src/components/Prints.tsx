@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Button, Modal } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
-import { ageText, fmtDate, fmtDateTime, genderText, money, rxUsageText } from '../format';
+import { ageText, fmtDate, fmtDateTime, genderText, money, rxUsageText, viNum } from '../format';
 import { INVOICE_TYPE } from '../labels';
 import { CLINIC_ADDRESS, CLINIC_NAME, CLINIC_PHONE } from '../clinic';
 
@@ -29,8 +29,8 @@ export function PrescriptionDoc({ visit, patient }: { visit: any; patient: any }
       <h3>Đơn thuốc</h3>
       <div>Mã đơn: DT{String(rx.id).padStart(6, '0')} · Mã hồ sơ: {patient.code}</div>
       <div>
-        Họ tên: <b>{patient.fullName}</b> · {ageText(patient.dob)} · {genderText(patient.gender)}
-        {months !== null && months < 72 && visit.record?.weight ? ` · Cân nặng: ${visit.record.weight} kg` : ''}
+        Họ tên: <b>{patient.fullName}</b>
+        {[ageText(patient.dob), genderText(patient.gender), months !== null && months < 72 && visit.record?.weight ? `Cân nặng: ${viNum(visit.record.weight)} kg` : ''].filter(Boolean).map((x) => ` · ${x}`).join('')}
       </div>
       <div>Số định danh: {patient.nationalId || '—'} · Nơi cư trú: {patient.address || '—'}</div>
       <div>

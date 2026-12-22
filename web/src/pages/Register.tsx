@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Alert, Button, Card, Checkbox, Col, DatePicker, Form, Input, Row, Select, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, Form, Input, Row, Select, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { homeFor, useAuth } from '../auth';
 import { errorMessage, post } from '../api';
+import DateInput from '../components/DateInput';
 import { AuthShell } from './Login';
 
 /** BN1 Đăng ký tài khoản. Ô đồng ý xử lý dữ liệu sức khỏe tách riêng (Nghị định 356/2025/NĐ-CP). */
@@ -70,7 +71,7 @@ export default function Register() {
           <Row gutter={12}>
             <Col span={14}>
               <Form.Item name="dob" label="Ngày sinh">
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={(d) => d.isAfter(dayjs())} />
+                <DateInput disabledDate={(d) => d.isAfter(dayjs())} />
               </Form.Item>
             </Col>
             <Col span={10}>

@@ -15,7 +15,10 @@ const { QueueService } = require('../dist/modules/queue.service.js');
 const { DoctorController } = require('../dist/modules/doctor.controller.js');
 const { ReceptionController } = require('../dist/modules/reception.controller.js');
 const { PatientController, patientData } = require('../dist/modules/patient.controller.js');
-const { AuthController } = require('../dist/modules/auth.controller.js');
+const { AuthController, createPatientWithCode } = require('../dist/modules/auth.controller.js');
+const { AdminController } = require('../dist/modules/admin.controller.js');
+const { PharmacyController } = require('../dist/modules/pharmacy.controller.js');
+const { dateOnly } = require('../dist/common/util.js');
 
 const user = { accountId: 2, role: 'RECEPTIONIST', staffId: 10, email: 'lt@test.vn', name: 'LT' };
 const NOON = new Date('2026-12-21T07:00:00.000Z'); // 14:00 GMT+7
@@ -298,5 +301,131 @@ describe('Rà soát 21/12: cảnh báo thuốc và tiếp nhận', () => {
     };
     await assert.rejects(() => run({ slot: '15:00' }), (e) => status(400)(e) && /15:00/.test(e.message));
     assert.equal((await run(null)).id, 1);
+  });
+});
+
+describe('Rà soát 22/12: đơn thuốc', () => {
+  const catalog = [{ name: 'Hapacol', activeIngredient: 'Paracetamol' }, { name: 'Zyrtec', activeIngredient: 'Cetirizine' }];
+  /** Kê một dòng thuốc, trả về dòng đã lưu, cảnh báo và nhật ký. */
+  const prescribe = async (item, { drug = 'Paracetamol', allergies = null, unit = 'viên' } = {}) => {
+    let saved;
+    const audit = auditSpy();
+    const visit = { id: 1, doctorId: 5, patientId: 2, status: 'IN_EXAM', record: { icd10: 'J00' }, patient: { allergies, code: 'BN1', fullName: 'A' } };
+    const med = { id: 1, name: drug, activeIngredient: drug, active: true, reserved: 0, price: 1000, unit, dosesPerUnit: 1, lots: [{ quantity: 99 }] };
+    const tx = {
+      $queryRawUnsafe: async () => [],
+      visit: { findUnique: async () => visit },
+      prescription: { create: async ({ data }) => { saved = data.items.create[0]; return { id: 77, items: [] }; } },
+    };
+    const prisma = {
+      visit: { findUnique: async () => visit, findMany: async () => [] },
+      medicine: { findMany: async (a) => (a.select ? catalog : [med]) },
+      $transaction: (fn) => fn(tx),
+    };
+    try {
+      const { warnings } = await new DoctorController(prisma, {}, {}, {}, audit).prescribe({ staffId: 5 }, 1, { items: [{ medicineId: 1, dosePerTime: 1, timesPerDay: 2, days: 5, ...item }] });
+      return { saved, warnings, audit };
+    } catch (e) {
+      return { warnings: e.getResponse().warnings, audit };
+    }
+  };
+
+  it('sửa liều thì câu cách dùng tự sinh không giữ liều cũ; ghi chú bác sĩ tự gõ được giữ', async () => {
+    const usage = async (u, dosePerTime = 2, timesPerDay = 3) => (await prescribe({ dosePerTime, timesPerDay, usage: u })).saved.usage;
+    assert.equal(await usage('Ngày 2 lần, mỗi lần 1 gói'), 'Ngày 3 lần, mỗi lần 2 viên');
+    assert.equal(await usage('Ngày 2 lần, mỗi lần 1 viên, sau ăn'), 'sau ăn');
+    assert.equal(await usage('Ngày 1 lần, mỗi lần 2,5 ml (lắc kỹ)'), 'lắc kỹ');
+    assert.equal(await usage('Uống sau ăn'), 'Uống sau ăn');
+    assert.equal(await usage('', 0.5, 1), 'Ngày 1 lần, mỗi lần 0,5 viên');
+  });
+
+  it('dị ứng ghi theo tên biệt dược vẫn cảnh báo', async () => {
+    const n = async (drug, allergies) => (await prescribe({}, { drug, allergies })).warnings.length;
+    assert.equal(await n('Paracetamol', 'Hapacol'), 1);
+    assert.equal(await n('Paracetamol', 'Panadol'), 1);
+    assert.equal(await n('Amoxicillin', 'Augmentin'), 1);
+    assert.equal(await n('Cefuroxime axetil', 'cefixim'), 1);
+    assert.equal(await n('Azithromycin', 'Erythromycin'), 1);
+    assert.equal(await n('Cetirizine', 'Zyrtec'), 1); // có trong danh mục, không nằm trong danh sách nhóm
+    assert.equal(await n('Cetirizine', 'Hapacol, Augmentin'), 0);
+    assert.equal(await n('Paracetamol', 'Hải sản, phấn hoa'), 0);
+  });
+
+  it('nhật ký kê đơn ghi mã đơn (khớp lúc phát thuốc) và lý do kê dù có cảnh báo', async () => {
+    const { audit } = await prescribe({ overrideReason: 'Đã dùng, không phản ứng' }, { allergies: 'Paracetamol' });
+    const [, action, entity, id, , value] = audit.calls.at(-1);
+    assert.deepEqual([action, entity, id], ['PRESCRIBE', 'Prescription', 77]);
+    assert.equal(value.visit, 1);
+    assert.match(value.items[0], /Paracetamol.*Đã dùng, không phản ứng/);
+  });
+});
+
+describe('Rà soát 22/12: nhật ký, danh sách, kiểm dữ liệu', () => {
+  it('chỉ định cận lâm sàng và thêm hồ sơ người thân có nhật ký', async () => {
+    const audit = auditSpy();
+    const tx = { $queryRawUnsafe: async () => [], visit: { updateMany: async () => ({ count: 1 }) }, labOrder: { create: async () => ({ id: 4 }) } };
+    const prisma = {
+      visit: { findUnique: async () => ({ id: 1, doctorId: 5, status: 'IN_EXAM', patient: { code: 'BN1', fullName: 'A' } }) },
+      service: { findMany: async () => [{ id: 3, name: 'CRP', roomId: 9, room: { status: 'ACTIVE', type: 'LAB' } }] },
+      patient: { findFirst: async () => ({ id: 1 }), create: async ({ data }) => ({ id: 8, ...data }) },
+      $transaction: (fn) => fn(tx),
+    };
+    await new DoctorController(prisma, {}, { createLabInvoice: async () => ({ id: 6 }) }, {}, audit).orderLabs({ staffId: 5 }, 1, { serviceIds: [3] });
+    await new PatientController(prisma, {}, {}, audit).addRelative({ accountId: 1 }, { fullName: 'B', relation: 'Con' });
+    assert.deepEqual(audit.calls.map((c) => [c[1], c[2], c[3]]), [['ORDER_LAB', 'Visit', 1], ['CREATE', 'Patient', 8]]);
+  });
+
+  it('lễ tân: người đang chờ đứng đầu, đã hoàn tất và đã hủy ở cuối', async () => {
+    const list = ['COMPLETED', 'AWAITING_PAYMENT', 'CANCELLED', 'WAITING', 'IN_EXAM', 'WAITING'].map((status, id) => ({ id, status }));
+    const ctrl = new ReceptionController({ visit: { findMany: async () => list } }, {}, {}, {}, silent);
+    assert.deepEqual((await ctrl.visits('2026-12-22')).map((v) => v.id), [3, 5, 4, 1, 0, 2]);
+  });
+
+  it('nhật ký truy cập và phiếu kho xếp theo thứ tự ghi: dữ liệu demo có mốc giờ muộn hơn không đẩy thao tác mới xuống dưới', async () => {
+    const orders = [];
+    const find = { findMany: async (a) => { orders.push(a.orderBy); return []; } };
+    await new AdminController({ auditLog: find }, {}, silent, {}).auditLogs();
+    await new PharmacyController({ stockTxn: find }, {}, silent).txns();
+    assert.deepEqual(orders, [{ id: 'desc' }, { id: 'desc' }]);
+  });
+
+  it('máy chủ tự kiểm số điện thoại, CCCD, ngày sinh; năm ngoài khoảng hợp lý bị từ chối', () => {
+    for (const bad of [{ phone: '12345' }, { nationalId: '123' }, { dob: '2199-01-01' }]) assert.throws(() => patientData(bad), status(400), JSON.stringify(bad));
+    assert.equal(patientData({ phone: '0912345678' }).phone, '0912345678');
+    assert.deepEqual(patientData({ phone: '', nationalId: '', dob: '' }), { phone: null, nationalId: null, dob: null });
+    assert.throws(() => dateOnly('9999-12-31'), status(400));
+  });
+
+  it('nhiều quầy lập hồ sơ cùng lúc: trùng mã nhiều lần liên tiếp vẫn cấp được mã', async () => {
+    const { Prisma } = require('@prisma/client');
+    let n = 0;
+    const p = await createPatientWithCode({ patient: { findFirst: async () => ({ id: 100 }) } }, async (code) => {
+      if (++n <= 8) throw new Prisma.PrismaClientKnownRequestError('x', { code: 'P2002', clientVersion: '6', meta: { target: 'Patient_code_key' } });
+      return code;
+    });
+    assert.match(p, /^BN\d{6}$/);
+  });
+
+  it('xóa trống tồn tối thiểu khi sửa thuốc tính là 0', async () => {
+    let data;
+    const prisma = { medicine: { findUniqueOrThrow: async () => ({ name: 'A', activeIngredient: 'A', unit: 'viên' }), update: async (a) => (data = a.data) } };
+    await new AdminController(prisma, {}, silent, {}).updateMedicine(user, 1, { minStock: null });
+    assert.equal(data.minStock, 0);
+  });
+
+  it('bệnh án của lượt đã hoàn tất được khóa bù khi khởi động; lỗi khi khóa không làm máy chủ dừng', async () => {
+    const sql = [];
+    await ensureDbConstraints({ $queryRawUnsafe: async () => [], $executeRawUnsafe: async (s) => { sql.push(s); if (/UPDATE/.test(s)) throw new Error('x'); } });
+    assert.ok(sql.some((s) => /UPDATE \[MedicalRecord\] SET \[locked\] = 1/.test(s) && /COMPLETED/.test(s)));
+  });
+
+  it('cổng giả lập: query không phải chuỗi thì báo 400; trang kết quả biết giao dịch cần hoàn tiền', async () => {
+    const row = { invoiceId: 9, status: 'SUCCESS_NEEDS_REFUND', invoice: { status: 'PAID' } };
+    const ctrl = new PaymentsController({ paymentTxn: { findUnique: async () => row } }, {}, silent, { emit() {} });
+    await assert.rejects(() => ctrl.mockPay({ query: ['a', 'b'], success: true }), status(400));
+    let to;
+    const q = { vnp_TxnRef: 'R', vnp_Amount: '100', vnp_ResponseCode: '00' };
+    await ctrl.ret({ ...q, vnp_SecureHash: sign(q) }, { redirect: (u) => { to = u; } });
+    assert.match(to, /refund=1/);
   });
 });

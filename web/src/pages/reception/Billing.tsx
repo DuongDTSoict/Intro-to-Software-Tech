@@ -44,8 +44,11 @@ export default function Billing() {
 
   const replace = (inv: any) => {
     setPending((list) => list?.map((x) => (x.visitId === inv.visitId && x.type === inv.type ? inv : x)));
-    setSelectedId(inv.id);
+    setSelectedId((cur) => cur ?? inv.id); // lễ tân đã bấm sang hóa đơn khác trong lúc lưu thì không kéo về
   };
+
+  // Rời ô giảm giá để bấm nút khác: đang lưu giảm giá mà khóa nút ngay thì cú bấm đó bị mất. Các thao tác đã xếp hàng nên không cần khóa.
+  const locked = !!busy && busy !== 'discount';
 
   // Xếp hàng tuần tự các thao tác lên hóa đơn (chống đua onBlur discount vs togglePurchase / pay / VNPAY).
   const enqueue = <T,>(fn: () => Promise<T>): Promise<T> => {
@@ -81,7 +84,7 @@ export default function Billing() {
   };
 
   const pay = () => {
-    if (!selected || busy) return;
+    if (!selected || locked) return;
     const snap = selected;
     const draft = discountDraft;
     const shownAmount = snap.total - Math.max(0, Math.min(snap.total, Math.round(Number(draft) || 0)));
@@ -104,7 +107,7 @@ export default function Billing() {
   };
 
   const openVnpay = () => {
-    if (!selected || busy) return;
+    if (!selected || locked) return;
     const snap = selected;
     const draft = discountDraft;
     enqueue(async () => {
@@ -121,7 +124,7 @@ export default function Billing() {
   };
 
   const togglePurchase = (itemIds: number[]) => {
-    if (!selected || busy) return;
+    if (!selected || locked) return;
     const snap = selected;
     enqueue(async () => {
       setBusy('purchase');
@@ -136,7 +139,7 @@ export default function Billing() {
   };
 
   const cancelLab = () => {
-    if (!selected || busy) return;
+    if (!selected || locked) return;
     const id = selected.id;
     enqueue(async () => {
       setBusy('cancel');
@@ -174,7 +177,7 @@ export default function Billing() {
                       dataSource={pending ?? []}
                       locale={{ emptyText: <Empty description="Không có hóa đơn chờ thu" /> }}
                       renderItem={(inv: any) => (
-                        <List.Item onClick={() => !busy && setSelectedId(inv.id)} style={{ cursor: busy ? 'wait' : 'pointer', background: selected?.id === inv.id ? '#f0fdfa' : undefined, paddingInline: 8, borderRadius: 6 }}>
+                        <List.Item onClick={() => !locked && setSelectedId(inv.id)} style={{ cursor: locked ? 'wait' : 'pointer', background: selected?.id === inv.id ? '#f0fdfa' : undefined, paddingInline: 8, borderRadius: 6 }}>
                           <List.Item.Meta
                             title={<>{inv.visit.patient.fullName} <Tag color={inv.type === 'LAB' ? 'purple' : 'gold'}>{INVOICE_TYPE[inv.type]}</Tag></>}
                             description={`${inv.visit.patient.code} · Phòng ${inv.visit.room.code} · số ${inv.visit.queueNo}`}
@@ -203,13 +206,13 @@ export default function Billing() {
                         <Card size="small" type="inner" title="Thuốc bệnh nhân mua tại phòng khám" style={{ margin: '8px 0' }}>
                           <Checkbox.Group
                             style={{ width: '100%' }}
-                            disabled={!!busy}
+                            disabled={locked}
                             value={rxItems.filter((i: any) => i.purchased && i.clinicQuantity > 0).map((i: any) => i.id)}
                             onChange={(ids) => togglePurchase(ids as number[])}
                           >
                             <Space orientation="vertical" style={{ width: '100%' }}>
                               {rxItems.map((i: any) => (
-                                <Checkbox key={i.id} value={i.id} disabled={i.clinicQuantity === 0 || !!busy}>
+                                <Checkbox key={i.id} value={i.id} disabled={i.clinicQuantity === 0 || locked}>
                                   {i.medicine.name} {i.medicine.strength} · {i.clinicQuantity} {i.medicine.unit} × {money(i.unitPrice ?? i.medicine.price)}
                                   {i.outsideQuantity > 0 && <Tag color="orange" style={{ marginLeft: 6 }}>thiếu kho, mua ngoài {i.outsideQuantity}</Tag>}
                                 </Checkbox>
@@ -217,8 +220,8 @@ export default function Billing() {
                             </Space>
                           </Checkbox.Group>
                           <div style={{ marginTop: 8 }}>
-                            <Button size="small" loading={busy === 'purchase'} disabled={!!busy} onClick={() => togglePurchase(rxItems.filter((i: any) => i.clinicQuantity > 0).map((i: any) => i.id))}>Mua tất cả</Button>{' '}
-                            <Button size="small" loading={busy === 'purchase'} disabled={!!busy} onClick={() => togglePurchase([])}>Không mua thuốc</Button>
+                            <Button size="small" loading={busy === 'purchase'} disabled={locked} onClick={() => togglePurchase(rxItems.filter((i: any) => i.clinicQuantity > 0).map((i: any) => i.id))}>Mua tất cả</Button>{' '}
+                            <Button size="small" loading={busy === 'purchase'} disabled={locked} onClick={() => togglePurchase([])}>Không mua thuốc</Button>
                           </div>
                         </Card>
                       )}
@@ -265,15 +268,15 @@ export default function Billing() {
                       <Space wrap style={{ marginTop: 16, width: '100%', justifyContent: 'flex-end' }}>
                         {selected.type === 'LAB' && (
                           <Popconfirm key={`cancel-${selected.id}`} title="Bệnh nhân không đồng ý làm cận lâm sàng? Hủy chỉ định." onConfirm={cancelLab}>
-                            <Button danger loading={busy === 'cancel'} disabled={!!busy}>Hủy chỉ định</Button>
+                            <Button danger loading={busy === 'cancel'} disabled={locked}>Hủy chỉ định</Button>
                           </Popconfirm>
                         )}
-                        <Button icon={<QrcodeOutlined />} size="large" loading={busy === 'vnpay'} disabled={!!busy} onClick={openVnpay}>
+                        <Button icon={<QrcodeOutlined />} size="large" loading={busy === 'vnpay'} disabled={locked} onClick={openVnpay}>
                           Thanh toán VNPAY
                         </Button>
                         {/* key theo hóa đơn: danh sách tự tải lại mà đổi hóa đơn đang chọn thì hộp xác nhận phải đóng. */}
                         <Popconfirm key={`pay-${selected.id}`} title={`Xác nhận đã nhận ${money(Math.max(0, selected.total - discountDraft))} tiền mặt?`} onConfirm={pay}>
-                          <Button type="primary" size="large" icon={<DollarOutlined />} loading={busy === 'pay'} disabled={!!busy}>
+                          <Button type="primary" size="large" icon={<DollarOutlined />} loading={busy === 'pay'} disabled={locked}>
                             Thu tiền mặt
                           </Button>
                         </Popconfirm>

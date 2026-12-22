@@ -8,6 +8,7 @@ import { session } from './api';
  */
 let socket: Socket | null = null;
 let socketToken = '';
+const ALL_AREAS = '*';
 const listeners = new Set<(areas: string[]) => void>();
 const statusListeners = new Set<(on: boolean) => void>();
 
@@ -30,8 +31,16 @@ function ensureSocket() {
   socketToken = token;
   socket = io({ path: '/socket.io', auth: { token }, transports: ['websocket', 'polling'] });
   socket.on('changed', (e: { areas: string[] }) => listeners.forEach((l) => l(e.areas)));
-  socket.on('connect', () => statusListeners.forEach((l) => l(true)));
-  socket.on('disconnect', () => statusListeners.forEach((l) => l(false)));
+  let dropped = false;
+  socket.on('connect', () => {
+    statusListeners.forEach((l) => l(true));
+    if (dropped) listeners.forEach((l) => l([ALL_AREAS])); // tín hiệu phát lúc mất kết nối không được gửi lại: tải lại mọi khu vực
+    dropped = false;
+  });
+  socket.on('disconnect', () => {
+    dropped = true;
+    statusListeners.forEach((l) => l(false));
+  });
 }
 window.addEventListener('clinic-session', () => {
   // Luôn ngắt socket khi đăng xuất (dù trang hiện tại không gắn useLive), hoặc nối lại khi có token mới.
@@ -46,7 +55,7 @@ export function useLive(areas: string[], onChange: () => void) {
     ensureSocket();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const l = (changed: string[]) => {
-      if (!changed.some((a) => key.split(',').includes(a))) return;
+      if (!changed.some((a) => a === ALL_AREAS || key.split(',').includes(a))) return;
       clearTimeout(timer);
       timer = setTimeout(() => cb.current(), 250); // gom nhiều tín hiệu liền nhau thành một lần tải
     };

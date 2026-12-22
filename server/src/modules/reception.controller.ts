@@ -17,6 +17,9 @@ function shiftCoversSlot(startTime: string, endTime: string, slot: string): bool
   return toMinutes(startTime) <= m && m + Rules.SLOT_MINUTES <= toMinutes(endTime);
 }
 
+/** Thứ tự hiện lượt khám cho lễ tân: theo luồng khám, người đang chờ lên đầu (xếp theo tên trạng thái thì "Hoàn tất" đứng gần đầu). */
+const VISIT_ORDER: string[] = Object.values(VisitStatus);
+
 /** Giờ hiện tại HH:MM theo giờ Việt Nam. */
 const nowHhMm = () => new Date(Date.now() + VN_OFFSET_MS).toISOString().slice(11, 16);
 
@@ -293,12 +296,13 @@ export class ReceptionController {
   }
 
   @Get('visits')
-  visits(@Query('date') date = todayStr()) {
-    return this.prisma.visit.findMany({
+  async visits(@Query('date') date = todayStr()) {
+    const list = await this.prisma.visit.findMany({
       where: { date: dateOnly(date) },
       include: { patient: true, room: true, doctor: { select: { fullName: true } } },
-      orderBy: [{ status: 'asc' }, { priority: 'asc' }, { queueNo: 'asc' }],
+      orderBy: [{ priority: 'asc' }, { queueNo: 'asc' }],
     });
+    return list.sort((a, b) => VISIT_ORDER.indexOf(a.status) - VISIT_ORDER.indexOf(b.status));
   }
 
   @Post('visits/:id/room')

@@ -1,6 +1,6 @@
 import { Component, ErrorInfo, ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { App as AntApp, Button, ConfigProvider, Result } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import dayjs from 'dayjs';
@@ -54,10 +54,26 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
   }
 }
 
+/** Data router thay cho BrowserRouter: màn hình khám cần useBlocker để hỏi trước khi rời trang còn nội dung chưa lưu. */
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: (
+      <AuthProvider>
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+      </AuthProvider>
+    ),
+  },
+]);
+
 checkBoot().then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ConfigProvider
       locale={viVN}
+      // Bấm trượt ra ngoài hộp thoại không đóng nó: các form dài (kết quả CLS, hồ sơ bệnh nhân) đang nhập dở sẽ mất hết.
+      modal={{ mask: { closable: false } }}
       theme={{
         // Bộ màu xanh ngọc (teal).
         token: {
@@ -76,13 +92,7 @@ checkBoot().then(() => createRoot(document.getElementById('root')!).render(
       }}
     >
       <AntApp>
-        <BrowserRouter>
-          <AuthProvider>
-            <ErrorBoundary>
-              <App />
-            </ErrorBoundary>
-          </AuthProvider>
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AntApp>
     </ConfigProvider>
   </StrictMode>,

@@ -9,7 +9,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Public, pwdSig } from '../common/auth';
 import { RealtimeGateway } from '../common/realtime';
 import { Role, RoleName, Rules } from '../common/constants';
-import { dateOnly, optStr, reqStr } from '../common/util';
+import { birthDate, optPhone, reqStr } from '../common/util';
 import { clientIp } from '../common/request-context';
 
 export async function nextPatientCode(prisma: PrismaService, offset = 0): Promise<string> {
@@ -19,15 +19,17 @@ export async function nextPatientCode(prisma: PrismaService, offset = 0): Promis
 
 /** Chống trùng mã BNxxxxxx khi nhiều request tạo hồ sơ đồng thời (chỉ retry khi P2002 ở trường code). */
 export async function createPatientWithCode<T>(prisma: PrismaService, createFn: (code: string) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const code = await nextPatientCode(prisma, attempt);
+  const tries = 12;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    // Từ lần thử thứ ba lấy độ lệch ngẫu nhiên, nếu không thì nhiều quầy cùng thử lại sẽ cứ trùng nhau.
+    const code = await nextPatientCode(prisma, attempt < 2 ? attempt : crypto.randomInt(0, attempt * 4));
     try {
       return await createFn(code);
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         const target = String((e.meta as any)?.target ?? '');
         const isCodeCollision = !target || /code/i.test(target);
-        if (isCodeCollision && attempt < 4) continue;
+        if (isCodeCollision && attempt < tries - 1) continue;
         if (/email|phone/i.test(target)) {
           throw new ConflictException('Email hoặc số điện thoại đã được đăng ký');
         }
@@ -208,9 +210,8 @@ export class AuthController {
   ) {
     const fullName = reqStr(body?.fullName, 'Nhập họ tên', 200);
     const email = reqStr(body?.email, 'Nhập email', 254).toLowerCase();
-    const phone = optStr(body?.phone, 20);
-    if (phone && !/^0\d{9,10}$/.test(phone)) throw new BadRequestException('Số điện thoại không hợp lệ');
-    const dob = body?.dob ? dateOnly(body.dob) : null;
+    const phone = optPhone(body?.phone);
+    const dob = body?.dob ? birthDate(body.dob) : null;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new BadRequestException('Email không hợp lệ');
     if (typeof body?.password !== 'string' || body.password.length < 6) throw new BadRequestException('Mật khẩu tối thiểu 6 ký tự');
     if (!body?.consent) throw new BadRequestException('Bạn cần đồng ý cho phòng khám xử lý dữ liệu sức khỏe');

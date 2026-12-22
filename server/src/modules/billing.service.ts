@@ -53,7 +53,7 @@ export class BillingService {
       include: { doctor: true, prescription: { include: { items: { include: { medicine: true } } } } },
     });
     const exam =
-      (await tx.service.findFirst({ where: { type: 'EXAM', active: true, specialtyId: visit.doctor.specialtyId } })) ??
+      (await tx.service.findFirst({ where: { type: 'EXAM', active: true, specialtyId: visit.doctor.specialtyId }, orderBy: { id: 'asc' } })) ??
       (await tx.service.findFirst({ where: { type: 'EXAM', active: true }, orderBy: { id: 'asc' } })) ??
       // Mọi dịch vụ khám đều bị tắt: vẫn tính phí theo dịch vụ của chuyên khoa, không lập hóa đơn thiếu tiền khám.
       (await tx.service.findFirst({ where: { type: 'EXAM', specialtyId: visit.doctor.specialtyId }, orderBy: { id: 'asc' } }));

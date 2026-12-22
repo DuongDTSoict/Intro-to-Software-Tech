@@ -5,7 +5,7 @@ import { errorMessage, get, post, put } from '../../api';
 import { fmtDate, money } from '../../format';
 import { SERVICE_TYPE } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
-import MoneyInput from '../../components/MoneyInput';
+import MoneyInput, { CountInput } from '../../components/MoneyInput';
 
 type Kind = 'service' | 'medicine' | 'room' | 'specialty';
 const URL: Record<Kind, string> = { service: '/admin/services', medicine: '/admin/medicines', room: '/admin/rooms', specialty: '/admin/specialties' };
@@ -153,7 +153,7 @@ export default function Catalog() {
                     { title: 'Tên', render: (_, m) => <b>{m.name} {m.strength}</b> },
                     { title: 'Hoạt chất', dataIndex: 'activeIngredient' },
                     { title: 'Đơn vị', dataIndex: 'unit' },
-                    { title: 'Quy cách liều', render: (_, m) => (m.doseUnit && m.dosesPerUnit ? `${m.dosesPerUnit} ${m.doseUnit}/${m.unit}` : `1 liều = 1 ${m.unit}`) },
+                    { title: 'Quy cách liều', render: (_, m) => (m.doseUnit && m.dosesPerUnit && !(m.dosesPerUnit === 1 && m.doseUnit === m.unit) ? `${m.dosesPerUnit} ${m.doseUnit}/${m.unit}` : `1 liều = 1 ${m.unit}`) },
                     { title: 'Giá bán', dataIndex: 'price', align: 'right', render: money },
                     { title: 'Tồn tối thiểu', dataIndex: 'minStock', align: 'right' },
                     activeCol('medicine'),
@@ -254,13 +254,13 @@ export default function Catalog() {
                 {({ getFieldValue }) =>
                   getFieldValue('doseUnit') && (
                     <Form.Item name="dosesPerUnit" label={`Số ${getFieldValue('doseUnit')} trong 1 ${getFieldValue('unit') ?? 'đơn vị'}`} rules={[{ required: true, message: 'Nhập số liều trong một đơn vị bán' }]}>
-                      <InputNumber min={1} style={{ width: '100%' }} placeholder="Ví dụ lọ xịt 120 nhát, chai 100 ml" />
+                      <InputNumber min={1} decimalSeparator="," style={{ width: '100%' }} placeholder="Ví dụ lọ xịt 120 nhát, chai 100 ml" />
                     </Form.Item>
                   )
                 }
               </Form.Item>
               <Form.Item name="price" label="Giá bán (đ)" rules={[{ required: true }]}><MoneyInput step={500} placeholder="Ví dụ 25.000" /></Form.Item>
-              <Form.Item name="minStock" label="Mức tồn tối thiểu"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+              <Form.Item name="minStock" label="Mức tồn tối thiểu"><CountInput /></Form.Item>
             </>
           )}
           {k === 'room' && (

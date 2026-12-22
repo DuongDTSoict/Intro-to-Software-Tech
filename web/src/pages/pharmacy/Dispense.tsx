@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Empty, List, Popconfirm, Row, Segmented, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
-import { ageText, fmtDate, fmtDateTime, genderText, rxUsageText, useInterval } from '../../format';
+import { fmtDate, fmtDateTime, patientLine, rxUsageText, useInterval } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
 
@@ -89,7 +89,7 @@ export default function Dispense() {
             <Card size="small" title={`Đơn thuốc DT${String(rx.id).padStart(6, '0')}`}>
               {rx.visit.patient.allergies && <Alert type="error" showIcon style={{ marginBottom: 12 }} title={<>Bệnh nhân dị ứng: <b>{rx.visit.patient.allergies}</b></>} />}
               <Descriptions size="small" column={{ xs: 1, md: 2 }} style={{ marginBottom: 12 }}>
-                <Descriptions.Item label="Bệnh nhân">{rx.visit.patient.fullName} · {genderText(rx.visit.patient.gender)} {ageText(rx.visit.patient.dob)}</Descriptions.Item>
+                <Descriptions.Item label="Bệnh nhân">{rx.visit.patient.fullName} · {patientLine(rx.visit.patient)}</Descriptions.Item>
                 <Descriptions.Item label="Bác sĩ kê">{rx.visit.doctor.fullName}</Descriptions.Item>
                 <Descriptions.Item label="Chẩn đoán" span={2}>{rx.visit.record?.diagnosis} {rx.visit.record?.icd10 && <Tag>{rx.visit.record.icd10}</Tag>}</Descriptions.Item>
                 {rx.note && <Descriptions.Item label="Ghi chú" span={2}>{rx.note}</Descriptions.Item>}

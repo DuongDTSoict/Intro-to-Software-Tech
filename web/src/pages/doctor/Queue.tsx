@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { App, Button, Card, Col, Empty, Row, Statistic, Table, Tag } from 'antd';
 import { ReloadOutlined, SoundOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
-import { ageText, fmtDate, fmtTime, genderText, today, useInterval } from '../../format';
+import { fmtDate, fmtTime, patientLine, today, useInterval } from '../../format';
 import { PRIORITY, StatusTag, VISIT_STATUS } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
@@ -44,7 +44,7 @@ export default function DoctorQueue() {
     <>
       <b>{v.patient.fullName}</b>
       <div className="muted">
-        {v.patient.code} · {genderText(v.patient.gender)} {ageText(v.patient.dob)}
+        {patientLine(v.patient)}
         {v.status === 'WAITING' && v.date.slice(0, 10) < today() && <Tag color="orange" style={{ marginLeft: 6 }}>Khám dở từ {fmtDate(v.date)}</Tag>}
         {v.patient.allergies && <Tag color="red" style={{ marginLeft: 6 }}>Dị ứng</Tag>}
       </div>

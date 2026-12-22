@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { App, Badge, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tabs, Tag } from 'antd';
+import { App, Badge, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag } from 'antd';
 import { ImportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { errorMessage, get, post } from '../../api';
 import { fmtDate, fmtDateTime, money } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
-import MoneyInput from '../../components/MoneyInput';
+import DateInput from '../../components/DateInput';
+import MoneyInput, { CountInput } from '../../components/MoneyInput';
 
 const TXN: Record<string, [string, string]> = { IMPORT: ['Nhập', 'green'], DISPENSE: ['Phát', 'blue'], DISPOSE: ['Hủy', 'red'], ADJUST: ['Kiểm kê', 'gold'] };
 
@@ -212,11 +213,11 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
           <Space.Compact block>
             <Form.Item name="lotNo" label="Số lô" rules={[{ required: true }]} style={{ flex: 1 }}><Input /></Form.Item>
             <Form.Item name="expiry" label="Hạn dùng" rules={[{ required: true }]} style={{ flex: 1 }}>
-              <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs().add(1, 'day'), 'day')} />
+              <DateInput disabledDate={(d) => d.isBefore(dayjs().add(1, 'day'), 'day')} />
             </Form.Item>
           </Space.Compact>
           <Space.Compact block>
-            <Form.Item name="quantity" label="Số lượng" rules={[{ required: true }]} style={{ flex: 1 }}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
+            <Form.Item name="quantity" label="Số lượng" rules={[{ required: true }]} style={{ flex: 1 }}><CountInput min={1} /></Form.Item>
             <Form.Item name="importPrice" label="Giá nhập (đ)" rules={[{ required: true }]} style={{ flex: 1 }}><MoneyInput step={100} /></Form.Item>
           </Space.Compact>
           <Form.Item name="supplier" label="Nhà cung cấp"><Input /></Form.Item>
@@ -224,7 +225,7 @@ export default function Stock({ readOnly }: { readOnly?: boolean }) {
       </Modal>
       <Modal open={!!adjusting} title={`Kiểm kê lô ${adjusting?.lotNo} · ${adjusting?.medicine?.name}`} okText="Lưu" onOk={doAdjust} confirmLoading={adjustSaving} onCancel={() => setAdjusting(null)}>
         <Form form={adjustForm} layout="vertical">
-          <Form.Item name="quantity" label="Số lượng thực tế" rules={[{ required: true }]}><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="quantity" label="Số lượng thực tế" rules={[{ required: true }]}><CountInput /></Form.Item>
           <Form.Item name="reason" label="Lý do điều chỉnh" rules={[{ required: true, message: 'Nhập lý do' }]}><Input /></Form.Item>
         </Form>
       </Modal>

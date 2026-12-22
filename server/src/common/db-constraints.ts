@@ -50,4 +50,11 @@ export async function ensureDbConstraints(prisma: PrismaClient): Promise<void> {
       log.error(`Chưa tạo được ràng buộc ${name} — bảng ${table} đang có dòng vi phạm (${expr}): ${(e as Error)?.message ?? e}`);
     }
   }
+
+  // Dữ liệu cũ có lượt đã hoàn tất mà bệnh án chưa khóa: không sửa được (lượt đã đóng) cũng không bổ sung được (chưa khóa).
+  try {
+    await prisma.$executeRawUnsafe(`UPDATE [MedicalRecord] SET [locked] = 1 WHERE [locked] = 0 AND [visitId] IN (SELECT [id] FROM [Visit] WHERE [status] = 'COMPLETED')`);
+  } catch (e) {
+    log.warn(`Chưa khóa được bệnh án của các lượt đã hoàn tất: ${(e as Error)?.message ?? e}`);
+  }
 }

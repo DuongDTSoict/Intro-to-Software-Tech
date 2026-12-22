@@ -8,7 +8,7 @@ import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { InvoiceStatus, Role, VisitStatus } from '../common/constants';
 import { lockRow } from '../common/db-locks';
 import { RealtimeGateway } from '../common/realtime';
-import { dateOnly, dateToStr, localDayEndExclusive, localDayStart, nonNegInt, optStr, parseHhMm, posInt, reqArr, reqStr, safeJsonParse, todayStr } from '../common/util';
+import { dateOnly, dateToStr, localDayEndExclusive, localDayStart, nonNegInt, optPhone, optStr, parseHhMm, posInt, reqArr, reqStr, safeJsonParse, todayStr } from '../common/util';
 import { BillingService, invoiceInclude } from './billing.service';
 
 const STAFF_ROLES: string[] = [Role.RECEPTIONIST, Role.DOCTOR, Role.PHARMACIST, Role.ADMIN];
@@ -43,7 +43,7 @@ export class AdminController {
     const email = reqStr(body?.email, 'Nhập email', 254).toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new BadRequestException('Email không hợp lệ');
     if (await this.prisma.account.findUnique({ where: { email } })) throw new BadRequestException('Email đã tồn tại');
-    const phone = optStr(body?.phone, 20);
+    const phone = optPhone(body?.phone);
     if (phone && (await this.prisma.account.findFirst({ where: { phone } }))) throw new BadRequestException('Số điện thoại đã tồn tại');
     const password = typeof body?.password === 'string' ? body.password : '';
     if (password.length < 6) throw new BadRequestException('Mật khẩu tối thiểu 6 ký tự');
@@ -73,7 +73,7 @@ export class AdminController {
     if (before.accountId === user.accountId && role !== Role.ADMIN) {
       throw new BadRequestException('Không thể tự hạ quyền quản trị của chính mình');
     }
-    const phone = body?.phone !== undefined ? optStr(body.phone, 20) : before.account.phone;
+    const phone = body?.phone !== undefined ? optPhone(body.phone) : before.account.phone;
     if (phone && phone !== before.account.phone) {
       const dup = await this.prisma.account.findFirst({ where: { phone, id: { not: before.accountId } } });
       if (dup) throw new BadRequestException('Số điện thoại đã tồn tại');
@@ -322,7 +322,7 @@ export class AdminController {
         unit: body?.unit !== undefined ? reqStr(body.unit, 'Nhập đơn vị', 50) : before.unit,
         ...doseFields(body, before),
         price: body?.price === undefined ? undefined : nonNegInt(body.price, 'Giá bán'),
-        minStock: body?.minStock === undefined ? undefined : nonNegInt(body.minStock, 'Tồn tối thiểu'),
+        minStock: body?.minStock === undefined ? undefined : nonNegInt(body.minStock ?? 0, 'Tồn tối thiểu'), // xóa trống ô = 0, như lúc thêm mới
         active: body?.active !== undefined ? Boolean(body.active) : undefined,
       },
     });
@@ -568,7 +568,7 @@ export class AdminController {
     return this.prisma.auditLog.findMany({
       where: { ...(entity ? { entity } : {}), ...(action ? { action } : {}) },
       include: { account: { select: { email: true, role: true } } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { id: 'desc' }, // thao tác vừa làm luôn ở đầu, kể cả khi dữ liệu demo dời ngày có mốc giờ muộn hơn hiện tại
       take: limit,
     });
   }

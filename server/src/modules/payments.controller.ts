@@ -214,6 +214,7 @@ export class PaymentsController {
       amount: String(Number(query.vnp_Amount ?? 0) / 100),
       invoice: txn ? String(txn.invoiceId) : '',
       paid: txn?.invoice.status === InvoiceStatus.PAID ? '1' : '0',
+      refund: txn?.status === 'SUCCESS_NEEDS_REFUND' ? '1' : '0', // đã trừ tiền nhưng không khớp hóa đơn
     });
     res.redirect(`/thanh-toan/ket-qua?${p.toString()}`);
   }
@@ -235,7 +236,7 @@ export class PaymentsController {
   @Post('mock-pay')
   async mockPay(@Body() body: { query: string; success: boolean; bankCode?: string }) {
     if (!isMock()) throw new BadRequestException('Cổng giả lập đã tắt vì đang dùng VNPAY thật');
-    const q = Object.fromEntries(new URLSearchParams(body?.query ?? '')) as Record<string, string>;
+    const q = Object.fromEntries(new URLSearchParams(typeof body?.query === 'string' ? body.query : '')) as Record<string, string>;
     if (!verify(q)) throw new BadRequestException('Đường dẫn thanh toán không hợp lệ (sai chữ ký)');
     const now = new Date();
     const baseReturn = String(q.vnp_ReturnUrl ?? '/api/payments/vnpay/return');

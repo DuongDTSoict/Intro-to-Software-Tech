@@ -4,6 +4,7 @@ import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
 import { del, errorMessage, get, post } from '../../api';
 import { PageHeader } from '../../components/AppLayout';
+import { DATE_FORMATS } from '../../components/DateInput';
 
 const WEEKDAYS = [
   { value: 1, label: 'T2' },
@@ -162,13 +163,13 @@ export default function Schedules() {
             <Select options={rooms.filter((r) => r.status === 'ACTIVE').map((r) => ({ value: r.id, label: `${r.code} · ${r.specialty.name}` }))} />
           </Form.Item>
           <Form.Item name="range" label="Từ ngày – đến ngày" rules={[{ required: true }]}>
-            <DatePicker.RangePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+            <DatePicker.RangePicker format={DATE_FORMATS} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="weekdays" label="Các thứ trong tuần" rules={[{ required: true, type: 'array', min: 1, message: 'Chọn ít nhất một thứ trong tuần' }]}>
             <Checkbox.Group options={WEEKDAYS} />
           </Form.Item>
           <Form.Item name="time" label="Giờ làm" rules={[{ required: true }]}>
-            <TimePicker.RangePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
+            <TimePicker.RangePicker format={['HH:mm', 'H:mm', 'HHmm']} minuteStep={15} style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>

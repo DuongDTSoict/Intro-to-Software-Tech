@@ -207,7 +207,7 @@ export class PharmacyController {
   txns() {
     return this.prisma.stockTxn.findMany({
       include: { batch: { include: { medicine: true } }, staff: { select: { fullName: true } } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { id: 'desc' },
       take: 200,
     });
   }

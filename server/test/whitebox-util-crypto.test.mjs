@@ -45,10 +45,7 @@ describe('White-box (CFG) — util.ts', () => {
   it('localDayStart / localDayEndExclusive bao đúng 1 ngày cục bộ', () => {
     const start = localDayStart('2026-12-20');
     const end = localDayEndExclusive('2026-12-20');
-    assert.equal(start.getFullYear(), 2026);
-    assert.equal(start.getMonth(), 11);
-    assert.equal(start.getDate(), 20);
-    assert.equal(start.getHours(), 0);
+    assert.equal(start.toISOString(), '2026-12-19T17:00:00.000Z'); // 00:00 GMT+7, không phụ thuộc múi giờ của máy chạy test
     assert.equal(end.getTime() - start.getTime(), 86400_000);
   });
 
@@ -60,8 +57,7 @@ describe('White-box (CFG) — util.ts', () => {
     assert.equal(fromMinutes(450), '07:30');
     assert.equal(fromMinutes(1425), '23:45');
     const dt = slotDateTime('2026-12-20', '08:15');
-    assert.equal(dt.getHours(), 8);
-    assert.equal(dt.getMinutes(), 15);
+    assert.equal(dt.toISOString(), '2026-12-20T01:15:00.000Z');
   });
 
   it('required() xử lý null, undefined, chuỗi rỗng/khoảng trắng và giá trị hợp lệ', () => {

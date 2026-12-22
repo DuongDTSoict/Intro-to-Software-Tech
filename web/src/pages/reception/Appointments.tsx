@@ -6,6 +6,7 @@ import { errorMessage, get, post } from '../../api';
 import { APPT_STATUS, StatusTag } from '../../labels';
 import { fmtDate } from '../../format';
 import { PageHeader } from '../../components/AppLayout';
+import { DATE_FORMATS } from '../../components/DateInput';
 import PatientSelect from '../../components/PatientSelect';
 import SlotPicker, { Choice } from '../../components/SlotPicker';
 import { useLive } from '../../live';
@@ -88,7 +89,7 @@ export default function ReceptionAppointments() {
             children: (
               <>
                 <Space wrap style={{ marginBottom: 12 }}>
-                  <DatePicker value={date} onChange={(d) => d && setDate(d)} format="dddd, DD/MM/YYYY" allowClear={false} />
+                  <DatePicker value={date} onChange={(d) => d && setDate(d)} format={['dddd, DD/MM/YYYY', ...DATE_FORMATS]} allowClear={false} />
                   <Select allowClear placeholder="Tất cả bác sĩ" style={{ width: 240 }} value={doctorId} onChange={setDoctorId} options={doctors.map((d) => ({ value: d.id, label: `${d.fullName} · ${d.specialty?.name}` }))} />
                 </Space>
                 <Table rowKey="id" size="small" loading={!rows} dataSource={rows} columns={columns(false)} scroll={{ x: 800 }} pagination={{ pageSize: 20 }} />

@@ -134,24 +134,26 @@ export default function ReceptionQueue() {
               loading={!visits}
               dataSource={visits}
               pagination={{ pageSize: 15 }}
-              scroll={{ x: 760 }}
+              scroll={{ x: 600 }}
               columns={[
-                { title: 'Số', dataIndex: 'queueNo', width: 56, render: (n) => <b>{n}</b> },
-                { title: 'Phòng', render: (_, v) => v.room.code, width: 70 },
+                { title: 'Số', dataIndex: 'queueNo', width: 44, render: (n) => <b>{n}</b> },
                 { title: 'Bệnh nhân', render: (_, v) => <>{v.patient.fullName}<div className="muted">{v.patient.code}</div></> },
-                { title: 'Bác sĩ', render: (_, v) => v.doctor.fullName },
-                { title: 'Đến lúc', render: (_, v) => fmtTime(v.arrivedAt), width: 70 },
-                { title: 'Ưu tiên', render: (_, v) => <StatusTag map={PRIORITY} value={v.priority} /> },
-                { title: 'Trạng thái', render: (_, v) => <StatusTag map={VISIT_STATUS} value={v.status} /> },
+                { title: 'Phòng · bác sĩ', render: (_, v) => <><b>{v.room.code}</b> · đến {fmtTime(v.arrivedAt)}<div className="muted">{v.doctor.fullName}</div></> },
+                { title: 'Trạng thái', width: 132, render: (_, v) => <Space orientation="vertical" size={2}><StatusTag map={VISIT_STATUS} value={v.status} /><StatusTag map={PRIORITY} value={v.priority} /></Space> },
                 {
                   title: '',
+                  width: 96,
+                  fixed: 'right',
                   render: (_, v) =>
                     v.status === 'WAITING' && (
-                      <Space size={4}>
+                      <Space size={2} orientation="vertical">
                         <Button size="small" onClick={() => setMoving(v)}>Đổi phòng</Button>
-                        <Popconfirm title="Bệnh nhân bỏ về? Hủy lượt khám này." onConfirm={() => cancelVisit(v.id)} disabled={cancellingId !== null}>
-                          <Button size="small" danger type="text" loading={cancellingId === v.id} disabled={cancellingId !== null}>Hủy</Button>
-                        </Popconfirm>
+                        {/* Đã vào khám (quay lại sau CLS, tạm hoãn) thì máy chủ không cho hủy: không hiện nút. */}
+                        {!v.startedAt && (
+                          <Popconfirm title="Bệnh nhân bỏ về? Hủy lượt khám này." onConfirm={() => cancelVisit(v.id)} disabled={cancellingId !== null}>
+                            <Button size="small" danger type="text" loading={cancellingId === v.id} disabled={cancellingId !== null}>Hủy</Button>
+                          </Popconfirm>
+                        )}
                       </Space>
                     ),
                 },

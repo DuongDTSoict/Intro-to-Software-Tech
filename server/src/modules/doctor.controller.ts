@@ -6,7 +6,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { CHRONIC_ICD_PREFIXES, LabStatus, Priority, Role, Rules, VisitStatus } from '../common/constants';
 import { lockRow } from '../common/db-locks';
-import { dateOnly, localDayStart, nonNegInt, optStr, posInt, reqArr, reqStr, rxQuantity, safeJsonParse, todayStr } from '../common/util';
+import { dateOnly, localDayStart, nonNegInt, optStr, posInt, reqArr, reqStr, rxQuantity, rxUsage, safeJsonParse, todayStr } from '../common/util';
 import { QueueService } from './queue.service';
 import { BillingService } from './billing.service';
 import { AppointmentService } from './appointment.service';
@@ -32,13 +32,16 @@ export function ingredientTokens(raw?: string | null): string[] {
 }
 
 /**
- * Nhóm thuốc dị ứng chéo: hồ sơ thường ghi tên nhóm ("Penicillin") chứ không ghi từng hoạt chất, so chuỗi sẽ bỏ sót Amoxicillin.
- * Danh sách rút gọn; `allergy` khớp nội dung dị ứng, `drug` khớp hoạt chất.
+ * Nhóm thuốc dị ứng chéo: hồ sơ thường ghi tên nhóm ("Penicillin") hoặc tên biệt dược ("Augmentin", "Panadol"),
+ * không ghi từng hoạt chất, so chuỗi sẽ bỏ sót. Danh sách rút gọn; `allergy` khớp nội dung dị ứng, `drug` khớp hoạt chất.
  */
 const ALLERGY_GROUPS = [
-  { name: 'Penicillin', allergy: /penicill?in|[a-z]+cill?in\b|beta-?lactam/, drug: /cill?in\b/ },
-  { name: 'Aspirin/NSAID', allergy: /aspirin|acetylsalicylic|nsaid|ibuprofen|diclofenac|naproxen|ketoprofen|meloxicam/, drug: /aspirin|acetylsalicylic|ibuprofen|diclofenac|naproxen|ketoprofen|meloxicam|piroxicam|ketorolac/ },
-  { name: 'Sulfamid', allergy: /sulfamid|sulfonamid|sulfa\b|sulfamethoxazol/, drug: /sulfamethoxazol|sulfadiazin|sulfasalazin/ },
+  { name: 'Penicillin', allergy: /penicill?in|[a-z]+cill?in\b|beta-?lactam|augmentin|klamentin|amoclav|curam|clamoxyl|unasyn/, drug: /cill?in\b/ },
+  { name: 'Cephalosporin', allergy: /cephalosporin|\bcef[a-z]+|\bceph[a-z]+|zinnat|haginat/, drug: /\bcef[a-z]+|\bceph[a-z]+/ },
+  { name: 'Macrolid', allergy: /macrolid|[a-z]+thromycin|zithromax|klacid|rovamycin|spiramycin/, drug: /thromycin|spiramycin/ },
+  { name: 'Aspirin/NSAID', allergy: /aspirin|aspegic|acetylsalicylic|nsaid|ibuprofen|diclofenac|naproxen|ketoprofen|meloxicam|advil|nurofen|gofen|voltaren|cataflam|mobic/, drug: /aspirin|acetylsalicylic|ibuprofen|diclofenac|naproxen|ketoprofen|meloxicam|piroxicam|ketorolac/ },
+  { name: 'Paracetamol', allergy: /paracetamol|acetaminophen|panadol|hapacol|efferalgan|tylenol|tiffy|decolgen/, drug: /paracetamol|acetaminophen/ },
+  { name: 'Sulfamid', allergy: /sulfamid|sulfonamid|sulfa\b|sulfamethoxazol|bactrim|biseptol|cotrimoxazol/, drug: /sulfamethoxazol|sulfadiazin|sulfasalazin/ },
 ];
 
 export function allergyGroup(allergies?: string | null, activeIngredient?: string | null): string | null {
@@ -226,7 +229,7 @@ export class DoctorController {
   // ---------- BS4 Chỉ định cận lâm sàng ----------
   @Post('visits/:id/lab-orders')
   async orderLabs(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() body: { serviceIds: number[] }) {
-    await this.myVisit(user, id);
+    const v = await this.myVisit(user, id);
     const rawIds = reqArr(body?.serviceIds, 'Chọn ít nhất một dịch vụ');
     const ids = [...new Set(rawIds.map((x) => posInt(x, 'Dịch vụ')))];
     if (!ids.length) throw new BadRequestException('Chọn ít nhất một dịch vụ');
@@ -240,7 +243,7 @@ export class DoctorController {
         throw new BadRequestException(`Dịch vụ "${s.name}" chưa được gán phòng cận lâm sàng đang hoạt động`);
       }
     }
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       await lockRow(tx, 'Visit', id);
       const claimed = await tx.visit.updateMany({ where: { id, doctorId: user.staffId, status: VisitStatus.IN_EXAM }, data: { status: VisitStatus.AWAITING_LAB_PAYMENT } });
       if (claimed.count === 0) throw new BadRequestException('Lượt khám không ở trạng thái Đang khám');
@@ -249,6 +252,8 @@ export class DoctorController {
       const invoice = await this.billing.createLabInvoice(tx, id, orders.map((o) => o.id));
       return { orders, invoice };
     });
+    await this.audit.log(user, 'ORDER_LAB', 'Visit', id, undefined, { patient: `${v.patient.code} · ${v.patient.fullName}`, service: services.map((s) => s.name).join(', '), invoice: result.invoice?.id });
+    return result;
   }
 
   // ---------- BS6 Kê đơn thuốc ----------
@@ -260,12 +265,13 @@ export class DoctorController {
     const medIds = items.map((i, idx) => posInt(i?.medicineId, `Dòng ${idx + 1} thuốc`));
     const note = optStr(body?.note, 1000);
 
-    const [meds, history] = await Promise.all([
+    const [meds, history, catalog] = await Promise.all([
       this.prisma.medicine.findMany({
         where: { id: { in: medIds } },
         include: { lots: { where: { quantity: { gt: 0 }, expiry: { gte: dateOnly(todayStr()) } } } },
       }),
       historyQuery(this.prisma, v.patientId),
+      this.prisma.medicine.findMany({ select: { name: true, activeIngredient: true } }),
     ]);
 
     const now = Date.now();
@@ -283,8 +289,9 @@ export class DoctorController {
 
     const chronic = isChronicIcd(v.record?.icd10);
     const maxDays = chronic ? Rules.MAX_RX_DAYS_CHRONIC : Rules.MAX_RX_DAYS;
-    const allergyTokens = ingredientTokens(v.patient.allergies);
     const allergyRaw = (v.patient.allergies ?? '').toLowerCase();
+    // Hồ sơ ghi tên thương mại có trong danh mục ("Hapacol"): tính cả hoạt chất của thuốc đó.
+    const allergyTokens = [...ingredientTokens(v.patient.allergies), ...catalog.filter((m) => allergyRaw.includes(m.name.toLowerCase())).flatMap((m) => ingredientTokens(m.activeIngredient))];
     const warnings: { index: number; message: string }[] = [];
     const seenToken = new Map<string, number>();
     const remainingByMed = new Map<number, number>();
@@ -338,7 +345,7 @@ export class DoctorController {
         clinicQuantity,
         outsideQuantity: quantity - clinicQuantity,
         unitPrice: med.price,
-        usage: optStr(it.usage, 500) ?? `Ngày ${times} lần, mỗi lần ${dose} ${med.doseUnit || med.unit}`,
+        usage: rxUsage(optStr(it.usage, 500), dose, times, med.doseUnit || med.unit),
         overrideReason: msgs.length ? optStr(it.overrideReason, 500) : null,
       };
     });
@@ -368,7 +375,15 @@ export class DoctorController {
       });
     });
 
-    await this.audit.log(user, 'PRESCRIBE', 'Prescription', id, undefined, rows);
+    // Ghi theo mã đơn (như lúc phát thuốc) để tra được cùng một đơn; xóa đơn thì không còn mã, ghi theo lượt khám.
+    await this.audit.log(user, 'PRESCRIBE', rx ? 'Prescription' : 'Visit', rx?.id ?? id, undefined, {
+      patient: `${v.patient.code} · ${v.patient.fullName}`,
+      visit: id,
+      items: rows.map((r) => {
+        const m = meds.find((x) => x.id === r.medicineId)!;
+        return `${m.name}: ${rxUsage(null, r.dosePerTime, r.timesPerDay, m.doseUnit || m.unit)}, ${r.days} ngày, tổng ${r.quantity} ${m.unit}${r.overrideReason ? ` (kê dù có cảnh báo: ${r.overrideReason})` : ''}`;
+      }),
+    });
     return { prescription: rx, warnings };
   }
 
