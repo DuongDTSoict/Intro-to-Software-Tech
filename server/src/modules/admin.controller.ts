@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import ExcelJS from 'exceljs';
 import * as bcrypt from 'bcryptjs';
@@ -563,15 +563,47 @@ export class AdminController {
 
   // ---------- HT2 Nhật ký truy cập ----------
   @Get('audit')
-  auditLogs(@Query('entity') entity?: string, @Query('action') action?: string, @Query('take') take = '300') {
+  async auditLogs(@Query('entity') entity?: string, @Query('action') action?: string, @Query('take') take = '300') {
     const limit = Math.min(posInt(take, 'take'), 1000);
-    return this.prisma.auditLog.findMany({
+    const rows = await this.prisma.auditLog.findMany({
       where: { ...(entity ? { entity } : {}), ...(action ? { action } : {}) },
       include: { account: { select: { email: true, role: true } } },
       orderBy: { id: 'desc' }, // thao tác vừa làm luôn ở đầu, kể cả khi dữ liệu demo dời ngày có mốc giờ muộn hơn hiện tại
       take: limit,
     });
+    // Nội dung bệnh án không gửi kèm danh sách: phải mở từng dòng để lần đọc đó được ghi lại.
+    return rows.map((r) => (isClinicalLog(r) ? { ...r, oldValue: null, newValue: null, clinical: true } : r));
   }
+
+  /** Mở chi tiết một dòng nhật ký. Dòng có nội dung bệnh án thì ghi lại quản trị viên nào đã đọc, của bệnh nhân nào. */
+  @Get('audit/:id')
+  async auditDetail(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const row = await this.prisma.auditLog.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Không tìm thấy dòng nhật ký');
+    if (isClinicalLog(row)) {
+      const patient = await this.clinicalPatient(row.entity, Number(row.entityId));
+      await this.audit.log(user, 'VIEW', row.entity, row.entityId ?? undefined, undefined, {
+        ...(patient ? { patient: `${patient.code} · ${patient.fullName}` } : {}),
+        source: `Kiểm tra chéo qua Nhật ký truy cập, dòng #${id}`,
+      });
+    }
+    return { id, oldValue: row.oldValue, newValue: row.newValue };
+  }
+
+  /** Bệnh án và lượt khám ghi nhật ký theo mã lượt khám; đơn thuốc, chỉ định ghi theo mã của chính nó. */
+  private async clinicalPatient(entity: string, id: number) {
+    if (!Number.isInteger(id)) return null;
+    const visit =
+      entity === 'Prescription' ? { prescription: { id } } : entity === 'LabOrder' ? { labOrders: { some: { id } } } : { id };
+    const v = await this.prisma.visit.findFirst({ where: visit, select: { patient: { select: { code: true, fullName: true } } } });
+    return v?.patient ?? null;
+  }
+}
+
+/** Dòng nhật ký có nội dung bệnh án, đơn thuốc, cận lâm sàng. Dòng "Xem" chỉ có tên bệnh nhân nên không tính. */
+export function isClinicalLog(r: { action: string; entity: string }): boolean {
+  if (r.action === 'VIEW') return false;
+  return ['MedicalRecord', 'Prescription', 'LabOrder'].includes(r.entity) || ['ORDER_LAB', 'PRESCRIBE'].includes(r.action);
 }
 
 /** Đơn vị liều và số liều/đơn vị bán: giữ nguyên trường không truyền khi partial update; kiểm tra số hữu hạn dương. */

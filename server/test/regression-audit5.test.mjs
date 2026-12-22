@@ -473,3 +473,39 @@ describe('Sửa lỗi mơ hồ 22/12: tạm hoãn và dị ứng chéo', () => {
     assert.equal(crossAllergyGroup(null, 'Cefuroxime axetil'), null);
   });
 });
+
+describe('Kiểm tra chéo 22/12: quản trị viên đọc bệnh án có ghi lại', () => {
+  const admin = { accountId: 1, role: 'ADMIN' };
+  const make = (row) => {
+    const audit = auditSpy();
+    const asked = [];
+    const prisma = {
+      auditLog: { findMany: async () => [row], findUnique: async ({ where }) => (where.id === row.id ? row : null) },
+      visit: { findFirst: async ({ where }) => { asked.push(where); return { patient: { code: 'BN1', fullName: 'A' } }; } },
+    };
+    return { ctrl: new AdminController(prisma, {}, audit, {}), audit, asked };
+  };
+  const rec = { id: 9, action: 'UPDATE', entity: 'MedicalRecord', entityId: '4', oldValue: null, newValue: '{"diagnosis":"X"}' };
+
+  it('danh sách không kèm nội dung bệnh án; mở chi tiết thì có và ghi một dòng Xem', async () => {
+    const { ctrl, audit, asked } = make(rec);
+    const [listed] = await ctrl.auditLogs();
+    assert.equal(listed.newValue, null);
+    assert.equal(listed.clinical, true);
+    assert.equal(audit.calls.length, 0);
+    assert.equal((await ctrl.auditDetail(admin, 9)).newValue, rec.newValue);
+    assert.deepEqual(audit.calls[0].slice(0, 4), [admin, 'VIEW', 'MedicalRecord', '4']);
+    assert.match(audit.calls[0][5].patient, /BN1/);
+    assert.deepEqual(asked, [{ id: 4 }]);
+  });
+
+  it('dòng không phải bệnh án và dòng Xem: hiện ngay, không sinh thêm nhật ký', async () => {
+    for (const row of [{ ...rec, entity: 'Medicine' }, { ...rec, action: 'VIEW' }]) {
+      const { ctrl, audit } = make(row);
+      assert.equal((await ctrl.auditLogs())[0].newValue, rec.newValue);
+      await ctrl.auditDetail(admin, 9);
+      assert.equal(audit.calls.length, 0);
+    }
+    await assert.rejects(make(rec).ctrl.auditDetail(admin, 1), status(404));
+  });
+});

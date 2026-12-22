@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Select, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Select, Spin, Table, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
-import { get } from '../../api';
+import { errorMessage, get } from '../../api';
 import { fmtDateTime, money } from '../../format';
 import { ROLE } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
@@ -10,7 +10,7 @@ const FIELD: Record<string, string> = {
   patient: 'Bệnh nhân', email: 'Email', role: 'Vai trò', browser: 'Trình duyệt', status: 'Trạng thái', service: 'Dịch vụ',
   conclusion: 'Kết luận', reason: 'Lý do', amount: 'Số tiền', total: 'Tổng tiền', discount: 'Giảm giá', room: 'Phòng', roomId: 'Phòng (mã)',
   queueNo: 'Số thứ tự', priority: 'Ưu tiên', invoice: 'Hóa đơn', quantity: 'Số lượng', staff: 'Nhân viên', active: 'Đang hoạt động',
-  visit: 'Lượt khám', items: 'Thuốc', txnRef: 'Mã giao dịch', file: 'Tệp', date: 'Ngày', slot: 'Giờ', minStock: 'Tồn tối thiểu', price: 'Giá',
+  visit: 'Lượt khám', source: 'Nguồn', items: 'Thuốc', txnRef: 'Mã giao dịch', file: 'Tệp', date: 'Ngày', slot: 'Giờ', minStock: 'Tồn tối thiểu', price: 'Giá',
   pulse: 'Mạch', temperature: 'Nhiệt độ', bloodPressure: 'Huyết áp', weight: 'Cân nặng', symptoms: 'Triệu chứng', icd10: 'Mã ICD-10',
   diagnosis: 'Chẩn đoán', advice: 'Lời dặn', locked: 'Đã khóa', addenda: 'Bổ sung', text: 'Nội dung', visitId: 'Lượt khám', updatedAt: 'Cập nhật lúc',
 };
@@ -47,6 +47,26 @@ function Detail({ oldValue, newValue }: { oldValue?: string | null; newValue?: s
         ...(b ? [{ title: both ? 'Sau' : 'Giá trị', dataIndex: 'after', render: (v: unknown) => <Typography.Text style={{ wordBreak: 'break-word', whiteSpace: 'pre-line' }}>{show(v)}</Typography.Text> }] : []),
       ]}
     />
+  );
+}
+
+/** Nội dung bệnh án chỉ tải khi mở dòng; máy chủ ghi lại lần đọc này. */
+function ClinicalDetail({ id }: { id: number }) {
+  const [data, setData] = useState<{ oldValue?: string | null; newValue?: string | null }>();
+  const [error, setError] = useState('');
+  const asked = useRef(0);
+  useEffect(() => {
+    if (asked.current === id) return; // StrictMode chạy effect hai lần: không ghi hai lượt đọc
+    asked.current = id;
+    get(`/admin/audit/${id}`).then(setData).catch((e) => setError(errorMessage(e)));
+  }, [id]);
+  if (error) return <Alert type="error" showIcon title={error} />;
+  if (!data) return <Spin size="small" />;
+  return (
+    <>
+      <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>Lần đọc này đã được ghi vào nhật ký.</Typography.Paragraph>
+      <Detail oldValue={data.oldValue} newValue={data.newValue} />
+    </>
   );
 }
 
@@ -152,8 +172,8 @@ export default function Audit() {
         scroll={{ x: 900 }}
         pagination={{ pageSize: 25 }}
         expandable={{
-          rowExpandable: (r) => !!(r.oldValue || r.newValue),
-          expandedRowRender: (r) => <Detail oldValue={r.oldValue} newValue={r.newValue} />,
+          rowExpandable: (r) => !!(r.clinical || r.oldValue || r.newValue),
+          expandedRowRender: (r) => (r.clinical ? <ClinicalDetail id={r.id} /> : <Detail oldValue={r.oldValue} newValue={r.newValue} />),
         }}
         columns={[
           { title: 'Thời điểm', render: (_, r) => fmtDateTime(r.createdAt), width: 150 },
