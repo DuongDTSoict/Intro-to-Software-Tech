@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { errorMessage, get } from '../../api';
 import { useAuth } from '../../auth';
 import { useInterval } from '../../format';
-import { LAB_STATUS, StatusTag, VISIT_STATUS } from '../../labels';
+import { isDeferred, LAB_STATUS, StatusTag, VISIT_STATUS } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
 
@@ -70,8 +70,8 @@ export default function PatientHome() {
               <Statistic title="Phòng" value={v.room.code} />
             </Col>
             <Col xs={12} md={6}>
-              <Statistic title="Người chờ trước bạn" value={v.status === 'WAITING' ? v.peopleAhead : '—'} />
-              {v.status === 'WAITING' && v.priorityAhead > 0 && (
+              <Statistic title="Người chờ trước bạn" value={v.status === 'WAITING' && !isDeferred(v.priority) ? v.peopleAhead : '—'} />
+              {v.status === 'WAITING' && !isDeferred(v.priority) && v.priorityAhead > 0 && (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   Gồm {v.priorityAhead} người được ưu tiên gọi trước (cấp cứu, quay lại sau cận lâm sàng hoặc có lịch hẹn)
                 </Typography.Text>
@@ -81,7 +81,7 @@ export default function PatientHome() {
               <Statistic title="Bác sĩ" value={v.doctor.fullName} styles={{ content: { fontSize: 16 } }} />
             </Col>
           </Row>
-          <Alert style={{ margin: '16px 0' }} type={v.status === 'COMPLETED' ? 'success' : 'info'} showIcon title={HINT[v.status]} />
+          <Alert style={{ margin: '16px 0' }} type={v.status === 'COMPLETED' ? 'success' : 'info'} showIcon title={v.status === 'WAITING' && isDeferred(v.priority) ? 'Lượt khám đang tạm hoãn. Khi quay lại, bạn báo bác sĩ hoặc lễ tân để được gọi vào.' : HINT[v.status]} />
           {v.labOrders.length > 0 && v.status !== 'COMPLETED' && (
             <List
               size="small"

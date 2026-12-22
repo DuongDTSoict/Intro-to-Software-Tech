@@ -12,7 +12,7 @@ const { ensureDbConstraints } = require('../dist/common/db-constraints.js');
 const { BillingService } = require('../dist/modules/billing.service.js');
 const { PaymentsController, sign } = require('../dist/modules/payments.controller.js');
 const { QueueService } = require('../dist/modules/queue.service.js');
-const { DoctorController } = require('../dist/modules/doctor.controller.js');
+const { DoctorController, crossAllergyGroup } = require('../dist/modules/doctor.controller.js');
 const { ReceptionController } = require('../dist/modules/reception.controller.js');
 const { PatientController, patientData } = require('../dist/modules/patient.controller.js');
 const { AuthController, createPatientWithCode } = require('../dist/modules/auth.controller.js');
@@ -270,6 +270,7 @@ describe('Rà soát 21/12: cảnh báo thuốc và tiếp nhận', () => {
   it('dị ứng theo nhóm: Penicillin chặn Amoxicillin, Aspirin chặn Ibuprofen; thuốc ngoài nhóm không bị báo nhầm', async () => {
     assert.match((await warningsOf('Amoxicillin', 'Penicillin'))[0].message, /cùng nhóm Penicillin/);
     assert.equal((await warningsOf('Amoxicillin', 'thuốc penicilin')).length, 1);
+    assert.match((await warningsOf('Cefuroxime axetil', 'Penicillin'))[0].message, /thuộc nhóm Cephalosporin có thể dị ứng chéo/);
     assert.match((await warningsOf('Ibuprofen', 'Aspirin'))[0].message, /cùng nhóm/);
     assert.equal((await warningsOf('Paracetamol', 'Penicillin, Aspirin')).length, 0);
     assert.equal((await warningsOf('Azithromycin', 'Penicillin')).length, 0);
@@ -427,5 +428,48 @@ describe('Rà soát 22/12: nhật ký, danh sách, kiểm dữ liệu', () => {
     const q = { vnp_TxnRef: 'R', vnp_Amount: '100', vnp_ResponseCode: '00' };
     await ctrl.ret({ ...q, vnp_SecureHash: sign(q) }, { redirect: (u) => { to = u; } });
     assert.match(to, /refund=1/);
+  });
+});
+
+describe('Sửa lỗi mơ hồ 22/12: tạm hoãn và dị ứng chéo', () => {
+  /** Hàng đợi trong bộ nhớ: đủ để chạy thật requeue -> callNext -> call. */
+  const clinic = (rows) => {
+    const visits = rows.map((r) => ({ doctorId: 5, date: DAY, startedAt: null, patient: {}, ...r }));
+    const visit = {
+      findUnique: async ({ where }) => ({ ...visits.find((v) => v.id === where.id) }),
+      findFirst: async ({ where }) => visits.find((v) => v.status === where.status && v.id !== where.id?.not) ?? null,
+      findMany: async () => visits.filter((v) => v.status === 'WAITING').sort((a, b) => a.priority - b.priority || a.queueNo - b.queueNo),
+      update: async ({ where, data }) => Object.assign(visits.find((v) => v.id === where.id), data),
+    };
+    const tx = { visit, $queryRawUnsafe: async () => [], $executeRawUnsafe: async () => 0, $queryRaw: async () => [], $executeRaw: async () => 0 };
+    const prisma = { ...tx, $transaction: async (f) => f(tx) };
+    return { visits, ctrl: new DoctorController(prisma, new QueueService(prisma), {}, {}, silent) };
+  };
+  const doctor = { staffId: 5 };
+
+  it('gọi tiếp theo không gọi lại người vừa tạm hoãn, kể cả ca ưu tiên', async () => {
+    for (const priority of [0, 1, 2, 3]) {
+      const { ctrl } = clinic([{ id: 1, queueNo: 1, status: 'IN_EXAM', priority }, { id: 2, queueNo: 2, status: 'WAITING', priority: 3 }]);
+      await ctrl.requeue(doctor, 1);
+      assert.equal((await ctrl.callNext(doctor)).id, 2);
+    }
+  });
+
+  it('chỉ còn người tạm hoãn: báo rõ, không tự gọi; gọi đích danh thì được và trả lại mức ưu tiên cũ', async () => {
+    const { ctrl, visits } = clinic([{ id: 1, queueNo: 1, status: 'IN_EXAM', priority: 0 }]);
+    await ctrl.requeue(doctor, 1);
+    await assert.rejects(ctrl.callNext(doctor), /đang tạm hoãn/);
+    assert.equal(visits[0].status, 'WAITING');
+    assert.equal((await ctrl.call(doctor, 1)).priority, 0);
+    assert.equal(visits[0].status, 'IN_EXAM');
+  });
+
+  it('dị ứng chéo Penicillin và Cephalosporin, không báo nhầm nhóm khác', () => {
+    assert.equal(crossAllergyGroup('Penicillin', 'Cefuroxime axetil'), 'Cephalosporin');
+    assert.equal(crossAllergyGroup('Augmentin', 'Cefixim'), 'Cephalosporin');
+    assert.equal(crossAllergyGroup('Zinnat', 'Amoxicillin'), 'Penicillin');
+    assert.equal(crossAllergyGroup('Penicillin', 'Azithromycin'), null);
+    assert.equal(crossAllergyGroup('Aspirin', 'Cefuroxime axetil'), null);
+    assert.equal(crossAllergyGroup(null, 'Cefuroxime axetil'), null);
   });
 });

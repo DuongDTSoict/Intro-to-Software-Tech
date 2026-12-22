@@ -134,8 +134,8 @@ export default function Register() {
             rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Cần đồng ý để sử dụng dịch vụ'))) }]}
           >
             <Checkbox>
-              Tôi đồng ý cho phòng khám thu thập và xử lý dữ liệu sức khỏe của tôi. Dữ liệu này là dữ liệu cá nhân nhạy cảm, chỉ bác sĩ điều trị và tôi được xem bệnh án;
-              dược sĩ chỉ xem đơn thuốc và thông tin dị ứng.
+              Tôi đồng ý cho phòng khám thu thập và xử lý dữ liệu sức khỏe của tôi. Dữ liệu này là dữ liệu cá nhân nhạy cảm, chỉ tôi, bác sĩ khám cho tôi và
+              quản trị viên phụ trách chuyên môn (để kiểm tra chéo) được xem bệnh án; dược sĩ chỉ xem đơn thuốc và thông tin dị ứng.
             </Checkbox>
           </Form.Item>
           <Button type="primary" htmlType="submit" block size="large" loading={loading}>

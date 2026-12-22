@@ -46,7 +46,13 @@ export const PRIORITY: Record<number, Label> = {
   1: ['Quay lại sau CLS', 'magenta'],
   2: ['Có hẹn', 'blue'],
   3: ['Đến trực tiếp', 'default'],
+  // Tạm hoãn: mức cũ + 10 (khớp DEFERRED_OFFSET ở máy chủ).
+  10: ['Tạm hoãn', 'orange'],
+  11: ['Tạm hoãn', 'orange'],
+  12: ['Tạm hoãn', 'orange'],
+  13: ['Tạm hoãn', 'orange'],
 };
+export const isDeferred = (priority: number) => priority >= 10;
 
 export const ROLE: Record<string, string> = {
   PATIENT: 'Bệnh nhân',

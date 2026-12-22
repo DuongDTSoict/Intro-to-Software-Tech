@@ -107,6 +107,9 @@ Các quy tắc nghiệp vụ được kiểm tra ở máy chủ:
 - Khách đã trả qua VNPAY nhưng hóa đơn không ghi nhận được (link hết hạn, đổi số tiền, thiếu kho): giao dịch vào tab *Cần hoàn VNPAY* ở trang Hóa đơn để quản trị viên hoàn và xác nhận.
 - Thu tiền thuốc thì giữ chỗ trong kho; dược sĩ phát thì mới trừ kho.
 - Bệnh án tự khóa khi lượt khám hoàn tất.
+- Quản trị viên (người phụ trách chuyên môn) đọc được bệnh án qua *Nhật ký truy cập* để kiểm tra chéo với bác sĩ, không sửa được; câu đồng ý lúc đăng ký có nêu.
+- Dị ứng Penicillin được cảnh báo khi kê cả nhóm Penicillin lẫn Cephalosporin (dị ứng chéo) và ngược lại; bác sĩ phải ghi lý do mới kê tiếp được.
+- Tạm hoãn đưa bệnh nhân xuống cuối hàng chờ; "Gọi bệnh nhân tiếp theo" bỏ qua họ cho tới khi bác sĩ bấm "Gọi vào".
 - Đơn thuốc tối đa 30 ngày, hoặc 90 ngày cho bệnh mạn tính.
 - Khóa tài khoản tạm thời sau 5 lần sai mật khẩu.
 - Nhân viên tự đăng xuất sau 30 phút không thao tác.

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
-import { CHRONIC_ICD_PREFIXES, LabStatus, Priority, Role, Rules, VisitStatus } from '../common/constants';
+import { CHRONIC_ICD_PREFIXES, DEFERRED_OFFSET, isDeferred, LabStatus, Priority, Role, Rules, VisitStatus } from '../common/constants';
 import { lockRow } from '../common/db-locks';
 import { dateOnly, localDayStart, nonNegInt, optStr, posInt, reqArr, reqStr, rxQuantity, rxUsage, safeJsonParse, todayStr } from '../common/util';
 import { QueueService } from './queue.service';
@@ -48,6 +48,18 @@ export function allergyGroup(allergies?: string | null, activeIngredient?: strin
   const a = (allergies ?? '').toLowerCase();
   const d = (activeIngredient ?? '').toLowerCase();
   return ALLERGY_GROUPS.find((g) => g.allergy.test(a) && g.drug.test(d))?.name ?? null;
+}
+
+/** Hai nhóm beta-lactam có thể dị ứng chéo: dị ứng nhóm này thì cảnh báo cả khi kê nhóm kia. */
+const CROSS_REACTIVE = ['Penicillin', 'Cephalosporin'];
+
+/** Nhóm của thuốc đang kê nếu có thể dị ứng chéo với nhóm bệnh nhân đã dị ứng; null khi không liên quan. */
+export function crossAllergyGroup(allergies?: string | null, activeIngredient?: string | null): string | null {
+  const a = (allergies ?? '').toLowerCase();
+  const d = (activeIngredient ?? '').toLowerCase();
+  const beta = ALLERGY_GROUPS.filter((g) => CROSS_REACTIVE.includes(g.name));
+  const drug = beta.find((g) => g.drug.test(d));
+  return drug && beta.some((g) => g !== drug && g.allergy.test(a)) ? drug.name : null;
 }
 
 /** Lượt đã chốt đơn: thuốc coi như bệnh nhân đang dùng, kể cả khi chưa thu tiền/chưa phát (có thể mua ngoài). */
@@ -126,15 +138,23 @@ export class DoctorController {
       if (busy) throw new BadRequestException('Bác sĩ đang khám một bệnh nhân khác. Hãy kết thúc hoặc chuyển trạng thái lượt đó trước.');
       return tx.visit.update({
         where: { id },
-        data: { status: VisitStatus.IN_EXAM, startedAt: cur.startedAt ?? new Date() },
+        data: {
+          status: VisitStatus.IN_EXAM,
+          startedAt: cur.startedAt ?? new Date(),
+          ...(isDeferred(cur.priority) ? { priority: cur.priority - DEFERRED_OFFSET } : {}),
+        },
       });
     });
   }
 
   @Post('call-next')
   async callNext(@CurrentUser() user: AuthUser) {
-    const [next] = await this.queue.waitingFor(user.staffId!);
-    if (!next) throw new BadRequestException('Không còn bệnh nhân chờ');
+    const waiting = await this.queue.waitingFor(user.staffId!);
+    // Người đang tạm hoãn chưa quay lại: chỉ gọi đích danh bằng "Gọi vào", không gọi tự động.
+    const next = waiting.find((w) => !isDeferred(w.priority));
+    if (!next) {
+      throw new BadRequestException(waiting.length ? 'Chỉ còn bệnh nhân đang tạm hoãn. Khi họ quay lại, bấm "Gọi vào" ở dòng của họ.' : 'Không còn bệnh nhân chờ');
+    }
     return this.call(user, next.id);
   }
 
@@ -326,8 +346,10 @@ export class DoctorController {
           medTokens.some((mt) => allergyRaw.includes(mt)) ||
           allergyRaw.includes(medNameLower));
       const group = allergyGroup(v.patient.allergies, med.activeIngredient);
+      const cross = crossAllergyGroup(v.patient.allergies, med.activeIngredient);
       if (hitAllergy) msgs.push(`bệnh nhân dị ứng ${med.activeIngredient}`);
       else if (group) msgs.push(`bệnh nhân dị ứng ${v.patient.allergies}, ${med.activeIngredient} cùng nhóm ${group}`);
+      else if (cross) msgs.push(`bệnh nhân dị ứng ${v.patient.allergies}, ${med.activeIngredient} thuộc nhóm ${cross} có thể dị ứng chéo`);
 
       if (msgs.length) warnings.push({ index, message: `Dòng ${index + 1}: ${msgs.join('; ')}` });
 
@@ -432,7 +454,7 @@ export class DoctorController {
     return { invoice, followUp };
   }
 
-  /** Bệnh nhân phải ra ngoài (ví dụ chờ người nhà): đưa lượt về hàng chờ, giữ ưu tiên quay lại. */
+  /** Bệnh nhân phải ra ngoài (ví dụ chờ người nhà): đưa lượt về cuối hàng chờ, "gọi tiếp theo" bỏ qua cho tới khi được gọi đích danh. */
   @Post('visits/:id/requeue')
   async requeue(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     await this.myVisit(user, id);
@@ -443,7 +465,7 @@ export class DoctorController {
       this.requireInExam(cur);
       return tx.visit.update({
         where: { id },
-        data: { status: VisitStatus.WAITING, priority: Math.min(cur.priority, Priority.BACK_FROM_LAB) },
+        data: { status: VisitStatus.WAITING, priority: isDeferred(cur.priority) ? cur.priority : cur.priority + DEFERRED_OFFSET },
       });
     });
   }

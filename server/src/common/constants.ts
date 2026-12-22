@@ -33,6 +33,10 @@ export const Priority = {
   WALK_IN: 3,
 } as const;
 
+/** Tạm hoãn (bệnh nhân đang ra ngoài): cộng thêm vào mức ưu tiên cũ, nên xếp cuối và trả lại đúng mức cũ khi được gọi vào. */
+export const DEFERRED_OFFSET = 10;
+export const isDeferred = (priority: number) => priority >= DEFERRED_OFFSET;
+
 export const LabStatus = {
   PENDING_PAYMENT: 'PENDING_PAYMENT',
   PAID: 'PAID',

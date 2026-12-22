@@ -11,6 +11,8 @@ const FIELD: Record<string, string> = {
   conclusion: 'Kết luận', reason: 'Lý do', amount: 'Số tiền', total: 'Tổng tiền', discount: 'Giảm giá', room: 'Phòng', roomId: 'Phòng (mã)',
   queueNo: 'Số thứ tự', priority: 'Ưu tiên', invoice: 'Hóa đơn', quantity: 'Số lượng', staff: 'Nhân viên', active: 'Đang hoạt động',
   visit: 'Lượt khám', items: 'Thuốc', txnRef: 'Mã giao dịch', file: 'Tệp', date: 'Ngày', slot: 'Giờ', minStock: 'Tồn tối thiểu', price: 'Giá',
+  pulse: 'Mạch', temperature: 'Nhiệt độ', bloodPressure: 'Huyết áp', weight: 'Cân nặng', symptoms: 'Triệu chứng', icd10: 'Mã ICD-10',
+  diagnosis: 'Chẩn đoán', advice: 'Lời dặn', locked: 'Đã khóa', addenda: 'Bổ sung', text: 'Nội dung', visitId: 'Lượt khám', updatedAt: 'Cập nhật lúc',
 };
 
 const parse = (s?: string | null): Record<string, unknown> | null => {

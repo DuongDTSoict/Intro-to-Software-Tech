@@ -4,7 +4,7 @@ import { App, Button, Card, Col, Empty, Row, Statistic, Table, Tag } from 'antd'
 import { ReloadOutlined, SoundOutlined } from '@ant-design/icons';
 import { errorMessage, get, post } from '../../api';
 import { fmtDate, fmtTime, patientLine, today, useInterval } from '../../format';
-import { PRIORITY, StatusTag, VISIT_STATUS } from '../../labels';
+import { isDeferred, PRIORITY, StatusTag, VISIT_STATUS } from '../../labels';
 import { PageHeader } from '../../components/AppLayout';
 import { useLive } from '../../live';
 
@@ -40,6 +40,7 @@ export default function DoctorQueue() {
   };
 
   const inExam = data?.others.find((v) => v.status === 'IN_EXAM');
+  const callable = data?.waiting.some((v) => !isDeferred(v.priority));
   const patientCell = (v: any) => (
     <>
       <b>{v.patient.fullName}</b>
@@ -58,7 +59,7 @@ export default function DoctorQueue() {
         extra={
           <>
             <Button icon={<ReloadOutlined />} onClick={load} />
-            <Button type="primary" size="large" icon={<SoundOutlined />} loading={callingKey === 'next'} disabled={!data?.waiting.length || !!inExam || !!callingKey} onClick={() => call()}>
+            <Button type="primary" size="large" icon={<SoundOutlined />} loading={callingKey === 'next'} disabled={!callable || !!inExam || !!callingKey} onClick={() => call()}>
               Gọi bệnh nhân tiếp theo
             </Button>
           </>

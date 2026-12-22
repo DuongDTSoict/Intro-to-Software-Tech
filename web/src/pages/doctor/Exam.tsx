@@ -331,7 +331,7 @@ export default function Exam() {
         <Space>
           {v.status === 'WAITING' && <Button type="primary" loading={saving === 'call'} onClick={call}>Gọi vào khám</Button>}
           {editable && (
-            <Popconfirm title="Đưa bệnh nhân về hàng chờ (giữ ưu tiên)?" onConfirm={requeue}>
+            <Popconfirm title="Bệnh nhân tạm ra ngoài?" description="Lượt khám về cuối hàng chờ và không được gọi tự động. Khi bệnh nhân quay lại, bấm “Gọi vào”." onConfirm={requeue}>
               <Button loading={saving === 'requeue'}>Tạm hoãn</Button>
             </Popconfirm>
           )}
